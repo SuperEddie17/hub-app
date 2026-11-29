@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'preact/hooks'
+import {
+  activeFilterCount,
+  filtersFromParams,
+  filtersToParams,
+  type BoardFilters,
+} from '../lib/board-filter'
 
 /** Stránky aplikace. URL je v hashi, takže funguje na GitHub Pages bez serveru. */
 export type Route =
   | { name: 'projects' }
-  | { name: 'board'; slug: string; parent?: string }
+  | { name: 'board'; slug: string; parent?: string; filters?: BoardFilters }
   | { name: 'hierarchy'; slug: string }
   | { name: 'roadmap'; slug: string }
   | { name: 'epics'; slug: string }
@@ -31,9 +37,13 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'p' && parts.length === 2) {
     // Filtr nástěnky podle Epicu nebo Story; neplatné ID se ignoruje.
     const parent = query.get('parent')
-    return parent && SEGMENT.test(parent)
-      ? { name: 'board', slug: parts[1]!, parent }
-      : { name: 'board', slug: parts[1]! }
+    const filters = filtersFromParams(query)
+    return {
+      name: 'board',
+      slug: parts[1]!,
+      ...(parent && SEGMENT.test(parent) ? { parent } : {}),
+      ...(activeFilterCount(filters) ? { filters } : {}),
+    }
   }
   if (parts[0] === 'p' && parts[2] === 'hierarchy' && parts.length === 3) {
     return { name: 'hierarchy', slug: parts[1]! }
@@ -59,7 +69,13 @@ export function routeHref(route: Route): string {
       return '#/'
     case 'board': {
       const base = `#/p/${encodeURIComponent(route.slug)}`
-      return route.parent ? `${base}?parent=${encodeURIComponent(route.parent)}` : base
+      const params = new URLSearchParams()
+      if (route.parent) params.set('parent', route.parent)
+      if (route.filters) {
+        for (const [key, value] of filtersToParams(route.filters)) params.set(key, value)
+      }
+      const query = params.toString()
+      return query ? `${base}?${query}` : base
     }
     case 'hierarchy':
       return `#/p/${encodeURIComponent(route.slug)}/hierarchy`
