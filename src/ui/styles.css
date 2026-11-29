@@ -1058,3 +1058,172 @@ a.button {
 .child[data-status='cancelled'] .child-title {
   text-decoration: line-through;
 }
+
+/* Přepínač Nástěnka | Hierarchie */
+
+.view-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.view-tab {
+  padding: 6px 12px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.view-tab:hover {
+  color: var(--text);
+}
+
+.view-tab[aria-current='page'] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* Hierarchie projektu */
+
+.tree-section {
+  margin: 0 0 20px;
+}
+
+.tree-section-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree .tree {
+  margin-left: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--border);
+}
+
+.tree-node {
+  margin: 4px 0;
+}
+
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tree-row:hover,
+.tree-row:focus-visible {
+  border-color: var(--accent);
+}
+
+.tree-row-blocked {
+  border-left: 4px solid var(--danger);
+}
+
+.tree-main {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.tree-id {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tree-title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tree-epic > .tree-row .tree-title {
+  font-size: 1.05rem;
+}
+
+.tree-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.tree-status {
+  white-space: nowrap;
+}
+
+.tree-assignee {
+  overflow-wrap: anywhere;
+}
+
+.tree-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.tree-progress-bar {
+  display: inline-block;
+  width: 48px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.tree-progress-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+}
+
+.tree-blocked,
+.tree-issue {
+  flex-basis: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.tree-blocked {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.tree-issue {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.tree-node[data-status='done'] > .tree-row .tree-title,
+.tree-node[data-status='cancelled'] > .tree-row .tree-title {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tree-node[data-status='cancelled'] > .tree-row .tree-title {
+  text-decoration: line-through;
+}

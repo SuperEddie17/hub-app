@@ -204,3 +204,22 @@ export function tasksUnder(hierarchy: Hierarchy, id: string): HierarchyItem[] | 
   if (!node || node.item.kind === 'task') return null
   return descendantTasks(node)
 }
+
+/** Hotová nebo zrušená položka. */
+export function isClosed(item: HierarchyItem): boolean {
+  return item.status === 'done' || item.status === 'cancelled'
+}
+
+/**
+ * Strom pro zobrazení. S `hideClosed` vynechá hotové a zrušené uzly, ale ne ty,
+ * pod kterými je ještě něco otevřeného, aby otevřené položky nezmizely.
+ * Postup uzlů zůstává spočítaný ze všech dětí. Původní strom se nemění.
+ */
+export function filterTree(nodes: TreeNode[], options: { hideClosed: boolean }): TreeNode[] {
+  if (!options.hideClosed) return nodes
+  return nodes.flatMap((node) => {
+    const children = filterTree(node.children, options)
+    if (isClosed(node.item) && children.length === 0) return []
+    return [{ ...node, children }]
+  })
+}

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 export type Route =
   | { name: 'projects' }
   | { name: 'board'; slug: string; parent?: string }
+  | { name: 'hierarchy'; slug: string }
   | { name: 'item'; slug: string; id: string }
   | { name: 'new'; slug: string }
 
@@ -32,6 +33,9 @@ export function parseRoute(hash: string): Route {
       ? { name: 'board', slug: parts[1]!, parent }
       : { name: 'board', slug: parts[1]! }
   }
+  if (parts[0] === 'p' && parts[2] === 'hierarchy' && parts.length === 3) {
+    return { name: 'hierarchy', slug: parts[1]! }
+  }
   if (parts[0] === 'p' && parts[2] === 'new' && parts.length === 3) {
     return { name: 'new', slug: parts[1]! }
   }
@@ -49,6 +53,8 @@ export function routeHref(route: Route): string {
       const base = `#/p/${encodeURIComponent(route.slug)}`
       return route.parent ? `${base}?parent=${encodeURIComponent(route.parent)}` : base
     }
+    case 'hierarchy':
+      return `#/p/${encodeURIComponent(route.slug)}/hierarchy`
     case 'item':
       return `#/p/${encodeURIComponent(route.slug)}/item/${encodeURIComponent(route.id)}`
     case 'new':
