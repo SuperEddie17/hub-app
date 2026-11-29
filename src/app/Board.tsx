@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { buildColumns, loadTasks, type TaskCard } from '../lib/board'
+import { buildColumns, loadTasks, toTaskCard, type TaskCard } from '../lib/board'
+import type { CreatedItem } from '../lib/create'
 import type { Project } from '../lib/projects'
 import { useHub } from './hub-context'
+import { QuickCapture } from './QuickCapture'
 import { routeHref } from './route'
 
 type Load =
@@ -31,6 +33,20 @@ export function Board({ project }: { project: Project }) {
       cancelled = true
     }
   }, [client, project.slug, attempt])
+
+  // Založený nápad se ukáže hned, bez nového načítání nástěnky.
+  const addCreated = (created: CreatedItem) =>
+    setLoad((current) =>
+      current.status === 'loaded'
+        ? {
+            status: 'loaded',
+            tasks: [
+              ...current.tasks.filter((t) => t.id !== created.id),
+              toTaskCard(created.content, created.path, created.id),
+            ],
+          }
+        : current,
+    )
 
   const columns = useMemo(
     () => (load.status === 'loaded' ? buildColumns(load.tasks, { showCancelled }) : []),
@@ -83,6 +99,9 @@ export function Board({ project }: { project: Project }) {
                 {column.title}
                 <span class="column-count">{column.tasks.length}</span>
               </h3>
+              {column.status === 'refinement' && project.key && (
+                <QuickCapture project={project} onCreated={addCreated} />
+              )}
               <ul class="cards">
                 {column.tasks.map((task) => (
                   <Card key={task.id} task={task} slug={project.slug} />

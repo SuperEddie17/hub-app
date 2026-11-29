@@ -943,3 +943,105 @@ describe('App – úprava Popisu a AC', () => {
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
+
+describe('App – rychlé zachycení nápadu', () => {
+  const PROJECT = '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n# Hub App\n'
+  const EXISTING =
+    '---\nid: hub-bbbbb\ntitle: Kanban\nstatus: refinement\npriority: medium\n---\n# Kanban\n'
+
+  function start(extra: HubFiles = {}, wrap: (files: HubFiles) => HubFiles = (f) => f) {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': PROJECT,
+      'templates/task.md': templateTask,
+      'projects/hub-app/tasks/hub-bbbbb.md': EXISTING,
+      ...extra,
+    }
+    const writes: WriteCall[] = []
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app')
+    render(<App createClient={fakeClients(REPO, wrap(files), writes).createClient} />)
+    return { files, writes }
+  }
+
+  const field = () => screen.getByLabelText('Nový nápad') as HTMLInputElement
+  const refinement = () => screen.getByRole('listitem', { name: 'Refinement' })
+
+  async function type(value: string) {
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    fireEvent.input(field(), { target: { value } })
+  }
+
+  it('Enter založí Task jedním commitem a karta je hned v Refinementu', async () => {
+    const { files, writes } = start()
+    await type('  Tmavý   režim ')
+    fireEvent.submit(field().form!)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    const [write] = writes
+    const id = write!.message.replace(/: založeno$/, '')
+    expect(write).toMatchObject({ sha: null, path: `projects/hub-app/tasks/${id}.md` })
+    const { fields, heading } = parseItem(files[write!.path]!)
+    expect(fields).toMatchObject({ id, title: 'Tmavý režim', status: 'refinement' })
+    expect(heading).toBe('Tmavý režim')
+
+    await waitFor(() => expect(refinement().querySelector(`[data-id="${id}"]`)).not.toBeNull())
+    expect(refinement().textContent).toContain('Tmavý režim')
+    expect(refinement().textContent).toContain('Kanban')
+    expect(field().value).toBe('')
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('tlačítko Přidat funguje stejně a jde přidat další nápad', async () => {
+    const { writes } = start()
+    await type('První')
+    fireEvent.click(screen.getByRole('button', { name: 'Přidat nápad' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await waitFor(() => expect(field().value).toBe(''))
+    fireEvent.input(field(), { target: { value: 'Druhý' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Přidat nápad' }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    await waitFor(() => expect(refinement().textContent).toContain('Druhý'))
+    expect(refinement().textContent).toContain('První')
+  })
+
+  it('prázdný název nic nezapíše', async () => {
+    const { writes } = start()
+    await type('   ')
+    fireEvent.submit(field().form!)
+    expect((await screen.findByRole('alert')).textContent).toContain('Napiš název')
+    expect(writes).toEqual([])
+  })
+
+  it('chyba sítě text v poli nesmaže', async () => {
+    const { writes } = start(
+      {},
+      (files) =>
+        new Proxy(files, {
+          set: () => {
+            throw new GitHubError('network', null)
+          },
+        }),
+    )
+    await type('Nápad')
+    fireEvent.submit(field().form!)
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy()
+    expect(field().value).toBe('Nápad')
+    expect(writes).toEqual([])
+    expect(screen.getByRole('button', { name: 'Přidat nápad' })).toHaveProperty('disabled', false)
+  })
+
+  it('chybějící šablona text nesmaže', async () => {
+    const { files, writes } = start()
+    delete files['templates/task.md']
+    await type('Nápad')
+    fireEvent.submit(field().form!)
+    expect((await screen.findByRole('alert')).textContent).toContain('chybí šablona')
+    expect(field().value).toBe('Nápad')
+    expect(writes).toEqual([])
+  })
+
+  it('projekt bez klíče pole nenabízí', async () => {
+    start({ 'projects/hub-app/PROJECT.md': '---\ntitle: Hub App\nstatus: active\n---\n' })
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(screen.queryByLabelText('Nový nápad')).toBeNull()
+  })
+})
