@@ -7,7 +7,14 @@ import {
   type AppliedTransition,
   type Transition,
 } from '../lib/workflow'
-import { useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
+import { alwaysRetry, blockGuard, transitionGuard, unblockGuard } from '../lib/retry'
+import {
+  problemProps,
+  useItemWrite,
+  WriteProblemView,
+  type ItemWriteOptions,
+  type WriteAction,
+} from './item-write'
 
 export type ItemActionsProps = ItemWriteOptions
 
@@ -16,15 +23,23 @@ export function ItemActions(props: ItemActionsProps) {
   const { item } = props
   const [note, setNote] = useState('')
   const [unready, setUnready] = useState<{ transition: Transition; missing: string[] } | null>(null)
-  const { busy, problem, run: write, reload } = useItemWrite(props)
+  const writer = useItemWrite(props)
+  const { busy, run: write } = writer
   const { fields } = item.parsed
   const blocked = fields.blocked ?? ''
   const transitions = allowedTransitions(item.kind, fields)
 
   /** Připraví změnu (může odmítnout chybějící poznámku) a zapíše ji jedním commitem. */
-  async function run(prepare: (content: string, note: string, date: string) => AppliedTransition) {
+  function run(
+    prepare: (content: string, note: string, date: string) => AppliedTransition,
+    action: Omit<WriteAction, 'onDone'>,
+  ) {
     setUnready(null)
-    if (await write((content, date) => prepare(content, note, date))) setNote('')
+    const text = note
+    void write((content, date) => prepare(content, text, date), {
+      ...action,
+      onDone: () => setNote(''),
+    })
   }
 
   /**
@@ -39,7 +54,10 @@ export function ItemActions(props: ItemActionsProps) {
         return
       }
     }
-    void run((content, n, date) => applyTransition(content, t, { note: n, date }))
+    run((content, n, date) => applyTransition(content, t, { note: n, date }), {
+      label: t.label,
+      guard: transitionGuard(item.kind, t),
+    })
   }
 
   return (
@@ -74,7 +92,12 @@ export function ItemActions(props: ItemActionsProps) {
       )}
 
       <div class="transitions" role="group" aria-label="Log a blokace">
-        <button type="button" class="button" disabled={busy} onClick={() => run(addLogEntry)}>
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          onClick={() => run(addLogEntry, { label: 'Připsat do Logu', guard: alwaysRetry })}
+        >
           Připsat do Logu
         </button>
         {blocked ? (
@@ -82,12 +105,22 @@ export function ItemActions(props: ItemActionsProps) {
             type="button"
             class={`button${waitsForPlanApproval(blocked) ? ' button-primary' : ''}`}
             disabled={busy}
-            onClick={() => run(clearBlocked)}
+            onClick={() =>
+              run(clearBlocked, {
+                label: waitsForPlanApproval(blocked) ? 'Schválit plán' : 'Odblokovat',
+                guard: unblockGuard,
+              })
+            }
           >
             {waitsForPlanApproval(blocked) ? 'Schválit plán' : 'Odblokovat'}
           </button>
         ) : (
-          <button type="button" class="button" disabled={busy} onClick={() => run(setBlocked)}>
+          <button
+            type="button"
+            class="button"
+            disabled={busy}
+            onClick={() => run(setBlocked, { label: 'Zablokovat', guard: blockGuard })}
+          >
             Zablokovat
           </button>
         )}
@@ -114,7 +147,7 @@ export function ItemActions(props: ItemActionsProps) {
           </div>
         </div>
       )}
-      <WriteProblemView problem={problem} busy={busy} onReload={reload} kept="poznámka zůstane" />
+      <WriteProblemView {...problemProps(writer)} kept="poznámka zůstane" />
     </section>
   )
 }

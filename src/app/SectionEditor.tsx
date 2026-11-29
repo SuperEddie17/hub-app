@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks'
 import { editSection } from '../lib/sections'
 import { renderMarkdown } from '../ui/markdown'
-import { useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
+import { sectionGuard } from '../lib/retry'
+import { problemProps, useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
 
 export interface SectionEditorProps extends ItemWriteOptions {
   title: string
@@ -20,14 +21,18 @@ export function SectionEditor(props: SectionEditorProps) {
   const { item, title, body, onClose } = props
   const [draft, setDraft] = useState(body)
   const [mode, setMode] = useState<Mode>('edit')
-  const { busy, problem, run, reload } = useItemWrite(props)
+  const writer = useItemWrite(props)
+  const { busy, run } = writer
   const id = `section-${title.replace(/\W+/g, '-')}`
 
-  async function save(e: Event) {
+  function save(e: Event) {
     e.preventDefault()
-    if (await run((content, date) => editSection(content, item.kind, title, draft, date))) {
-      onClose()
-    }
+    const text = draft
+    void run((content, date) => editSection(content, item.kind, title, text, date), {
+      label: `Uložit ${title}`,
+      guard: sectionGuard(title),
+      onDone: onClose,
+    })
   }
 
   return (
@@ -86,7 +91,7 @@ export function SectionEditor(props: SectionEditorProps) {
         </button>
       </div>
 
-      <WriteProblemView problem={problem} busy={busy} onReload={reload} kept="text zůstane" />
+      <WriteProblemView {...problemProps(writer)} kept="text zůstane" />
     </form>
   )
 }

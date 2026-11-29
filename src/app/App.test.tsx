@@ -985,7 +985,9 @@ created: 2026-11-29
     expect(writes).toEqual([])
   })
 
-  it('při konfliktu nic nepřepíše, nabídne načtení a poznámka zůstane', async () => {
+  const note = () => (screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value
+
+  it('při konfliktu nic nepřepíše, ukáže kdo a co změnil a nabídne zopakování', async () => {
     const { files, writes } = start()
     await panel()
     // Někdo jiný mezitím soubor změnil (třeba agent připsal do Logu).
@@ -994,21 +996,106 @@ created: 2026-11-29
     fireEvent.input(screen.getByLabelText('Poznámka do Logu'), { target: { value: 'Moje' } })
     fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('nic jsem nepřepsal')
+    expect(alert.textContent).toContain('Položku mezitím změnil agent:claude-code.')
+    expect(alert.textContent).toContain('Nic jsem nepřepsal')
+    expect(within(alert).getByRole('list', { name: 'Změny' }).textContent).toBe(
+      'Log: 2026-11-30 agent:claude-code: Ještě jedna oprava.',
+    )
     expect(files[PATH]).toBe(external)
     expect(writes).toEqual([])
-    expect((screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value).toBe('Moje')
+    // Detail už ukazuje novou verzi, poznámka zůstala.
+    expect(screen.getByText(/Ještě jedna oprava/, { selector: '.markdown *' })).toBeTruthy()
+    expect(note()).toBe('Moje')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getByText(/Ještě jedna oprava/)).toBeTruthy()
-    expect((screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value).toBe('Moje')
-
-    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    fireEvent.click(within(alert).getByRole('button', { name: 'Zopakovat: → Testing' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0]!.sha).toBe(fakeSha(external))
     expect(files[PATH]).toContain('Ještě jedna oprava.\n- ')
     expect(files[PATH]).toMatch(/me: testing: Moje\n$/)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(note()).toBe('')
+  })
+
+  it('když stav mezitím změnil agent, vysvětlí proč a nic nezapíše', async () => {
+    const { files, writes } = start()
+    await panel()
+    files[PATH] =
+      TASK.replace('status: review', 'status: in-progress') +
+      '- 2026-11-30 agent:claude-code: Rework podle review.\n'
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    const alert = await screen.findByRole('alert')
+    const changes = within(alert).getByRole('list', { name: 'Změny' }).textContent
+    expect(changes).toContain('Stav: Waiting for Review → In Progress')
+    expect(changes).toContain('Log: 2026-11-30 agent:claude-code: Rework podle review.')
+    expect(alert.textContent).toContain(
+      'Stav se mezitím změnil z Waiting for Review na In Progress, přechod → Testing už neplatí. Nic jsem nezapsal.',
+    )
+    expect(within(alert).queryByRole('button', { name: /Zopakovat/ })).toBeNull()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Zavřít' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  it('opakovaný konflikt ukáže jen novou změnu a zopakuje nad nejnovější verzí', async () => {
+    const { files, writes } = start()
+    await panel()
+    const first = TASK + '- 2026-11-30 agent:claude-code: První.\n'
+    files[PATH] = first
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    await screen.findByRole('button', { name: 'Zopakovat: → Testing' })
+
+    const second = first + '- 2026-11-30 agent:jiny: Druhý.\n'
+    files[PATH] = second
+    fireEvent.click(screen.getByRole('button', { name: 'Zopakovat: → Testing' }))
+    await waitFor(() =>
+      expect(screen.getByRole('list', { name: 'Změny' }).textContent).toBe(
+        'Log: 2026-11-30 agent:jiny: Druhý.',
+      ),
+    )
+    expect(screen.getByRole('alert').textContent).toContain('Položku mezitím změnil agent:jiny.')
+    expect(writes).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zopakovat: → Testing' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(second))
+    expect(files[PATH]).toMatch(/Druhý\.\n- [\d-]+ me: testing\n$/)
+  })
+
+  it('když se aktuální verzi nepodaří načíst, nic nezapíše a nabídne zkusit znovu', async () => {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+      [PATH]: TASK,
+    }
+    const writes: WriteCall[] = []
+    let offline = false
+    const base = fakeClients(REPO, files, writes).createClient
+    const createClient: typeof base = (session) => {
+      const client = base(session)
+      const readFile = client.readFile.bind(client)
+      client.readFile = async (path: string) => {
+        if (offline && path === PATH) throw new GitHubError('network')
+        return readFile(path)
+      }
+      return client
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app/item/hub-aaaaa')
+    render(<App createClient={createClient} />)
+    await panel()
+
+    const external = TASK + '- 2026-11-30 agent:claude-code: Mezitím.\n'
+    files[PATH] = external
+    offline = true
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Aktuální verzi se nepodařilo načíst')
+    expect(writes).toEqual([])
+
+    offline = false
+    fireEvent.click(within(alert).getByRole('button', { name: 'Zkusit znovu' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Zopakovat: → Testing' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(external))
   })
 })
 
@@ -1056,6 +1143,37 @@ blocked: ${blocked}
       ),
     )
     expect(await screen.findByText(/me: Prosím i dark mode/)).toBeTruthy()
+  })
+
+  it('schválení plánu nezopakuje, když agent mezitím plán změnil', async () => {
+    const before = task('čeká na schválení Implementation Planu')
+    const { files, writes } = start(before)
+    const approve = await screen.findByRole('button', { name: 'Schválit plán' })
+    files[PATH] =
+      setSection(before, 'Implementation Plan', '1. Nový krok.', []) +
+      '- 2026-11-30 agent:claude-code: Plán upraven.\n'
+    fireEvent.click(approve)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Změněná sekce: Implementation Plan')
+    expect(alert.textContent).toContain(
+      'Implementation Plan se mezitím změnil, nejdřív si přečti nový. Nic jsem nezapsal.',
+    )
+    expect(within(alert).queryByRole('button', { name: /Zopakovat/ })).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  it('zápis do Logu po konfliktu zopakuje i po změně stavu', async () => {
+    const before = task('')
+    const { files, writes } = start(before)
+    await screen.findByRole('region', { name: 'Akce' })
+    const external = before.replace('status: in-progress', 'status: review')
+    files[PATH] = external
+    note('Díky.')
+    fireEvent.click(screen.getByRole('button', { name: 'Připsat do Logu' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Zopakovat: Připsat do Logu' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(external))
+    expect(files[PATH]).toMatch(/status: review[\s\S]*me: Díky\.\n$/)
   })
 
   it('prázdný záznam nezapíše', async () => {
@@ -1368,7 +1486,7 @@ Text.
     expect(panel.querySelector('select[name="parent"]')).toBeNull()
   })
 
-  it('při konfliktu nic nepřepíše, po načtení rozepsaný název zůstane', async () => {
+  it('při konfliktu nic nepřepíše, rozepsaný název zůstane a jde zopakovat', async () => {
     const { files, writes } = start()
     await open()
     const external = TASK + '- 2026-11-30 agent:claude-code: Mezitím.\n'
@@ -1376,17 +1494,31 @@ Text.
     fireEvent.input(input('Název'), { target: { value: 'Nový název' } })
     fireEvent.click(screen.getByRole('button', { name: 'Uložit název' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('nic jsem nepřepsal')
+    expect(alert.textContent).toContain('Nic jsem nepřepsal')
     expect(files[PATH]).toBe(external)
     expect(writes).toEqual([])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(input('Název').value).toBe('Nový název')
-    fireEvent.click(screen.getByRole('button', { name: 'Uložit název' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zopakovat: Uložit název' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0]!.sha).toBe(fakeSha(external))
     expect(files[PATH]).toContain('Mezitím.\n- ')
+    expect(files[PATH]).toContain('title: Nový název')
+  })
+
+  it('když stejné pole mezitím změnil někdo jiný, nic nezapíše', async () => {
+    const { files, writes } = start()
+    await open()
+    files[PATH] = TASK.replace(/^priority: .*$/m, 'priority: low')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Priorita' }), {
+      target: { value: 'high' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit prioritu' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Prioritu mezitím změnil někdo jiný')
+    expect(alert.textContent).toContain('Položku mezitím změnil někdo jiný.')
+    expect(within(alert).queryByRole('button', { name: /Zopakovat/ })).toBeNull()
+    expect(writes).toEqual([])
   })
 })
 
@@ -1473,14 +1605,27 @@ describe('App – úprava Popisu a AC', () => {
     files[PATH] = external
     fireEvent.input(textarea(), { target: { value: 'Můj text' } })
     fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('nic jsem nepřepsal')
+    expect((await screen.findByRole('alert')).textContent).toContain('Nic jsem nepřepsal')
     expect(files[PATH]).toBe(external)
-    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(textarea().value).toBe('Můj text')
-    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zopakovat: Uložit Popis' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0]!.sha).toBe(fakeSha(external))
+    expect(getSection(parseItem(files[PATH]!), 'Popis')).toBe('Můj text')
+  })
+
+  it('když Popis mezitím změnil někdo jiný, nic nezapíše a text zůstane', async () => {
+    const { files, writes, content } = start()
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit Popis' }))
+    files[PATH] = setSection(content, 'Popis', 'Cizí text', [])
+    fireEvent.input(textarea(), { target: { value: 'Můj text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Změněná sekce: Popis')
+    expect(alert.textContent).toContain('Sekci Popis mezitím změnil někdo jiný')
+    expect(within(alert).queryByRole('button', { name: /Zopakovat/ })).toBeNull()
+    expect(textarea().value).toBe('Můj text')
+    expect(writes).toEqual([])
   })
 
   it('posun do ToDo bez Popisu a AC varuje a zapíše až po potvrzení', async () => {

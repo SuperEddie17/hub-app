@@ -49,7 +49,11 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
   const replace = (item: LoadedItem) => setLoad({ status: 'loaded', item })
   // Po konfliktu se načte nová verze bez přechodu do stavu načítání, aby panel
   // se změnou stavu (a rozepsaná poznámka) zůstal.
-  const reload = async () => replace(await loadItem(client, project.slug, id))
+  const reload = async () => {
+    const next = await loadItem(client, project.slug, id)
+    replace(next)
+    return next
+  }
 
   return (
     <article class="detail">
@@ -124,7 +128,7 @@ interface ItemViewProps {
   item: LoadedItem
   slug: string
   onSaved: (item: LoadedItem) => void
-  onReload: () => Promise<void>
+  onReload: () => Promise<LoadedItem>
 }
 
 function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
@@ -260,7 +264,7 @@ interface DetailSectionProps {
   onClose: () => void
   item: LoadedItem
   onSaved: (item: LoadedItem) => void
-  onReload: () => Promise<void>
+  onReload: () => Promise<LoadedItem>
 }
 
 function DetailSection({
