@@ -5,6 +5,7 @@ import {
   buildHierarchy,
   descendantTasks,
   epicOf,
+  filterTree,
   loadHierarchy,
   loadHierarchyItems,
   parentOptions,
@@ -195,6 +196,30 @@ describe('parentOptions a tasksUnder', () => {
   it('Task a neznámé ID vrátí null', () => {
     expect(tasksUnder(h, 't1')).toBeNull()
     expect(tasksUnder(h, 'nikde')).toBeNull()
+  })
+})
+
+describe('filterTree', () => {
+  const h = buildHierarchy([
+    item('epic', 'e-done', { status: 'done' }),
+    item('epic', 'e-open-child', { status: 'done' }),
+    item('story', 's', { parent: 'e-open-child', status: 'cancelled' }),
+    item('task', 't-open', { parent: 's' }),
+    item('task', 't-done', { parent: 's', status: 'done' }),
+    item('task', 't-free-cancelled', { status: 'cancelled' }),
+    item('task', 't-free'),
+  ])
+
+  it('bez skrývání vrátí strom beze změny', () => {
+    expect(filterTree(h.roots, { hideClosed: false })).toBe(h.roots)
+  })
+
+  it('skryje hotové a zrušené, rodiče otevřených nechá', () => {
+    const tree = filterTree(h.roots, { hideClosed: true })
+    expect(shape(tree)).toEqual([['e-open-child', [['s', ['t-open']]]], 't-free'])
+    // Postup se počítá dál ze všech dětí a původní strom zůstane.
+    expect(tree[0]!.children[0]!.progress).toEqual({ done: 1, total: 2 })
+    expect(shape(h.byId.get('s')!.children)).toEqual(['t-done', 't-open'])
   })
 })
 

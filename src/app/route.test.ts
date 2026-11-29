@@ -13,6 +13,8 @@ describe('route', () => {
     ['#/p/hub-app?jine=x', { name: 'board', slug: 'hub-app' }],
     ['#/p/hub-app/item/hub-x6v4q', { name: 'item', slug: 'hub-app', id: 'hub-x6v4q' }],
     ['#/p/hub-app/new', { name: 'new', slug: 'hub-app' }],
+    ['#/p/hub-app/hierarchy', { name: 'hierarchy', slug: 'hub-app' }],
+    ['#/p/hub-app/hierarchy/x', { name: 'projects' }],
     ['#/p/hub-app/new/x', { name: 'projects' }],
     ['#/neco/jineho', { name: 'projects' }],
     ['#/p/../item/x', { name: 'item', slug: '..', id: 'x' }],
@@ -30,6 +32,7 @@ describe('route', () => {
       { name: 'board', slug: 'hub-app', parent: 'hub-dvt4t' },
       { name: 'item', slug: 'me', id: 'me-n4k7r' },
       { name: 'new', slug: 'hub-app' },
+      { name: 'hierarchy', slug: 'hub-app' },
     ] as Route[]) {
       expect(parseRoute(routeHref(route))).toEqual(route)
     }
