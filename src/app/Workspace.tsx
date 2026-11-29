@@ -120,7 +120,7 @@ export function Workspace() {
           + Nová<span class="wide-only"> položka</span>
         </a>
       </nav>
-      <Board key={project.slug} project={project} />
+      <Board key={project.slug} project={project} parent={route.parent} />
     </section>
   )
 }

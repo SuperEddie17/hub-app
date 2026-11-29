@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
 import { GitHubError } from '../lib/github'
 import { fillTemplate } from '../lib/create'
 import { getSection, parseItem, setSection } from '../lib/item'
@@ -229,6 +229,154 @@ describe('App – nástěnka', () => {
     await openBoard()
     fireEvent.click(screen.getByLabelText('Zobrazit zrušené'))
     expect(column('Cancelled').textContent).toContain('Zrušená věc')
+  })
+})
+
+describe('App – Epicy a Story na nástěnce a v detailu', () => {
+  const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': fm('hub-eeeee', 'title: Hierarchie\nstatus: todo'),
+    'projects/hub-app/stories/hub-sssss.md': fm(
+      'hub-sssss',
+      'title: Procházení\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/stories/hub-ooooo.md': fm('hub-ooooo', 'title: Volná story\nstatus: todo'),
+    'projects/hub-app/tasks/hub-t0001.md': fm(
+      'hub-t0001',
+      'title: Strom\nstatus: done\nparent: hub-sssss',
+    ),
+    'projects/hub-app/tasks/hub-t0002.md': fm(
+      'hub-t0002',
+      'title: Karta\nstatus: todo\nparent: hub-sssss',
+    ),
+    'projects/hub-app/tasks/hub-t0003.md': fm(
+      'hub-t0003',
+      'title: Přímo v Epicu\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0004.md': fm('hub-t0004', 'title: Bez rodiče\nstatus: todo'),
+    'projects/hub-app/tasks/hub-t0005.md': fm(
+      'hub-t0005',
+      'title: Ztracený\nstatus: todo\nparent: hub-nikde',
+    ),
+    'projects/hub-app/tasks/hub-t0006.md': fm(
+      'hub-t0006',
+      'title: Zrušený\nstatus: cancelled\nparent: hub-sssss',
+    ),
+  }
+
+  function start(hash: string, writes: WriteCall[] = []) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, { ...FILES }, writes).createClient} />)
+  }
+
+  const card = (id: string) => document.querySelector(`[data-id="${id}"]`)
+  const shown = () =>
+    [...document.querySelectorAll('.card-task')].map((c) => c.getAttribute('data-id')).sort()
+
+  it('karta ukazuje typ a název rodiče, neplatný rodič je označený', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(card('hub-t0002')!.querySelector('.card-parent')!.textContent).toBe('Story Procházení')
+    expect(card('hub-t0003')!.querySelector('.card-parent')!.textContent).toBe('Epic Hierarchie')
+    expect(card('hub-t0004')!.querySelector('.card-parent')).toBeNull()
+    const lost = card('hub-t0005')!.querySelector('.card-parent')!
+    expect(lost.className).toContain('card-parent-invalid')
+    expect(lost.textContent).toContain('hub-nikde')
+  })
+
+  it('filtr Epicem ukáže i Tasky jeho Story, zapíše se do URL a jde zrušit', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const select = screen.getByLabelText('Filtr podle Epicu nebo Story') as HTMLSelectElement
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'Všechny Epicy a Story',
+      'Epic: Hierarchie',
+      '\u00a0\u00a0\u00a0└ Story: Procházení',
+      'Story: Volná story',
+    ])
+    fireEvent.change(select, { target: { value: 'hub-eeeee' } })
+    await waitFor(() => expect(location.hash).toBe('#/p/hub-app?parent=hub-eeeee'))
+    await waitFor(() => expect(shown()).toEqual(['hub-t0001', 'hub-t0002', 'hub-t0003']))
+    expect(screen.getByText(/^Jen Epic/).textContent).toBe('Jen Epic Hierarchie')
+    location.hash = screen.getByRole('link', { name: 'Zrušit filtr' }).getAttribute('href')!
+    await waitFor(() => expect(shown()).toHaveLength(5))
+    expect(screen.queryByRole('link', { name: 'Zrušit filtr' })).toBeNull()
+  })
+
+  it('filtr Story z URL ukáže jen její Tasky', async () => {
+    start('#/p/hub-app?parent=hub-sssss')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(shown()).toEqual(['hub-t0001', 'hub-t0002'])
+    fireEvent.click(screen.getByLabelText('Zobrazit zrušené'))
+    expect(shown()).toEqual(['hub-t0001', 'hub-t0002', 'hub-t0006'])
+    const select = screen.getByLabelText('Filtr podle Epicu nebo Story') as HTMLSelectElement
+    expect(select.value).toBe('hub-sssss')
+  })
+
+  it('neznámé ID ve filtru varuje a nabídne zrušení', async () => {
+    start('#/p/hub-app?parent=hub-t0004')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(screen.getByRole('alert').textContent).toContain('hub-t0004')
+    expect(shown()).toEqual([])
+    expect(screen.getByRole('link', { name: 'Zrušit filtr' }).getAttribute('href')).toBe(
+      '#/p/hub-app',
+    )
+  })
+
+  it('nápad zachycený s aktivním filtrem dostane rodiče a zůstane vidět', async () => {
+    const writes: WriteCall[] = []
+    const files = {
+      ...FILES,
+      'templates/task.md': templateTask,
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app?parent=hub-sssss')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    const field = (await screen.findByLabelText('Nový nápad')) as HTMLInputElement
+    fireEvent.input(field, { target: { value: 'Další nápad' } })
+    fireEvent.submit(field.form!)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(parseItem(writes[0]!.content).fields.parent).toBe('hub-sssss')
+    await waitFor(() => expect(shown()).toHaveLength(3))
+  })
+
+  it('detail Epicu ukáže Story a přímé Tasky s postupem a odkazy', async () => {
+    start('#/p/hub-app/item/hub-eeeee')
+    const section = await screen.findByRole('region', { name: 'Děti' })
+    await waitFor(() => expect(section.querySelectorAll('.child')).toHaveLength(2))
+    const links = [...section.querySelectorAll('.child-link')]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '#/p/hub-app/item/hub-sssss',
+      '#/p/hub-app/item/hub-t0003',
+    ])
+    expect(links[0]!.textContent).toContain('Procházení')
+    expect(links[0]!.textContent).toContain('1/2')
+    expect(section.querySelector('.detail-section-head')!.textContent).toContain('0/2 hotovo')
+    expect(screen.getByRole('link', { name: 'Na nástěnce' }).getAttribute('href')).toBe(
+      '#/p/hub-app?parent=hub-eeeee',
+    )
+  })
+
+  it('detail Story ukáže její Tasky, zrušené do postupu nepočítá', async () => {
+    start('#/p/hub-app/item/hub-sssss')
+    const section = await screen.findByRole('region', { name: 'Děti' })
+    await waitFor(() => expect(section.querySelectorAll('.child')).toHaveLength(3))
+    expect(section.textContent).toContain('1/2 hotovo')
+    const progress = screen.getByRole('progressbar', { name: 'Hotové děti' })
+    expect(progress.getAttribute('aria-valuenow')).toBe('1')
+    expect(progress.getAttribute('aria-valuemax')).toBe('2')
+  })
+
+  it('Story bez dětí to řekne a detail Tasku děti nemá', async () => {
+    start('#/p/hub-app/item/hub-ooooo')
+    const section = await screen.findByRole('region', { name: 'Děti' })
+    expect(await within(section).findByText('Zatím žádné.')).toBeTruthy()
+    cleanup()
+    start('#/p/hub-app/item/hub-t0002')
+    await screen.findByRole('heading', { name: 'Karta', level: 2 })
+    expect(screen.queryByRole('region', { name: 'Děti' })).toBeNull()
   })
 })
 

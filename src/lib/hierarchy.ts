@@ -164,3 +164,43 @@ export function epicOf(hierarchy: Hierarchy, id: string): HierarchyItem | null {
   }
   return null
 }
+
+export interface FilterOption {
+  id: string
+  title: string
+  kind: 'epic' | 'story'
+  /** Story pod Epicem má 1, jinak 0. */
+  depth: 0 | 1
+}
+
+/**
+ * Epicy a Story pro filtr nástěnky: každý Epic a hned pod ním jeho Story,
+ * na konci Story bez Epicu (i s neplatným rodičem).
+ */
+export function parentOptions(hierarchy: Hierarchy): FilterOption[] {
+  const option = (node: TreeNode, depth: 0 | 1): FilterOption => ({
+    id: node.item.id,
+    title: node.item.title,
+    kind: node.item.kind as 'epic' | 'story',
+    depth,
+  })
+  const epics = hierarchy.roots.filter((n) => n.item.kind === 'epic')
+  const loose = hierarchy.roots.filter((n) => n.item.kind === 'story')
+  return [
+    ...epics.flatMap((epic) => [
+      option(epic, 0),
+      ...epic.children.filter((c) => c.item.kind === 'story').map((s) => option(s, 1)),
+    ]),
+    ...loose.map((story) => option(story, 0)),
+  ]
+}
+
+/**
+ * Tasky pod Epicem (včetně Tasků jeho Story) nebo pod Story.
+ * Pro neznámé ID nebo Task `null`.
+ */
+export function tasksUnder(hierarchy: Hierarchy, id: string): HierarchyItem[] | null {
+  const node = hierarchy.byId.get(id)
+  if (!node || node.item.kind === 'task') return null
+  return descendantTasks(node)
+}

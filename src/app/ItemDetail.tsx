@@ -10,6 +10,7 @@ import { routeHref } from './route'
 import { HeaderEditor } from './HeaderEditor'
 import { SectionEditor } from './SectionEditor'
 import { ItemActions } from './ItemActions'
+import { ItemChildren } from './ItemChildren'
 
 type Load =
   | { status: 'loading' }
@@ -152,6 +153,8 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
       {editing && <HeaderEditor item={item} slug={slug} onSaved={onSaved} onReload={onReload} />}
 
       <ItemActions item={item} onSaved={onSaved} onReload={onReload} />
+
+      {item.kind !== 'task' && <ItemChildren slug={slug} id={item.id} />}
 
       {withEditableSections(item.kind, sections).map((section) => (
         <DetailSection

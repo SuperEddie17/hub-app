@@ -7,6 +7,8 @@ import {
   epicOf,
   loadHierarchy,
   loadHierarchyItems,
+  parentOptions,
+  tasksUnder,
   type HierarchyItem,
   type TreeNode,
 } from './hierarchy'
@@ -158,6 +160,41 @@ describe('descendantTasks a epicOf', () => {
     expect(epicOf(h, 't-free-story')).toBeNull()
     expect(epicOf(h, 't-bad')).toBeNull()
     expect(epicOf(h, 'neexistuje')).toBeNull()
+  })
+})
+
+describe('parentOptions a tasksUnder', () => {
+  const h = buildHierarchy([
+    item('epic', 'e2', { priority: 'low', title: 'Druhý' }),
+    item('epic', 'e1', { priority: 'high', title: 'První' }),
+    item('story', 's1', { parent: 'e1', title: 'Story v Epicu' }),
+    item('story', 's-free', { title: 'Volná' }),
+    item('story', 's-bad', { parent: 'nikde' }),
+    item('task', 't1', { parent: 's1' }),
+    item('task', 't2', { parent: 'e1' }),
+    item('task', 't3', { parent: 's-free' }),
+  ])
+
+  it('nabídne Epicy s jejich Story a pak Story bez Epicu', () => {
+    expect(parentOptions(h).map((o) => [o.id, o.kind, o.depth])).toEqual([
+      ['e1', 'epic', 0],
+      ['s1', 'story', 1],
+      ['e2', 'epic', 0],
+      ['s-bad', 'story', 0],
+      ['s-free', 'story', 0],
+    ])
+    expect(parentOptions(h)[0]!.title).toBe('První')
+  })
+
+  it('Epic vrátí i Tasky svých Story, Story jen své', () => {
+    expect(tasksUnder(h, 'e1')!.map((t) => t.id)).toEqual(['t1', 't2'])
+    expect(tasksUnder(h, 's1')!.map((t) => t.id)).toEqual(['t1'])
+    expect(tasksUnder(h, 'e2')).toEqual([])
+  })
+
+  it('Task a neznámé ID vrátí null', () => {
+    expect(tasksUnder(h, 't1')).toBeNull()
+    expect(tasksUnder(h, 'nikde')).toBeNull()
   })
 })
 

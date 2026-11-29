@@ -7,6 +7,10 @@ describe('route', () => {
     ['#/', { name: 'projects' }],
     ['#/p/hub-app', { name: 'board', slug: 'hub-app' }],
     ['#/p/hub-app/', { name: 'board', slug: 'hub-app' }],
+    ['#/p/hub-app?parent=hub-dvt4t', { name: 'board', slug: 'hub-app', parent: 'hub-dvt4t' }],
+    ['#/p/hub-app?parent=', { name: 'board', slug: 'hub-app' }],
+    ['#/p/hub-app?parent=a%2Fb', { name: 'board', slug: 'hub-app' }],
+    ['#/p/hub-app?jine=x', { name: 'board', slug: 'hub-app' }],
     ['#/p/hub-app/item/hub-x6v4q', { name: 'item', slug: 'hub-app', id: 'hub-x6v4q' }],
     ['#/p/hub-app/new', { name: 'new', slug: 'hub-app' }],
     ['#/p/hub-app/new/x', { name: 'projects' }],
@@ -23,6 +27,7 @@ describe('route', () => {
     for (const route of [
       { name: 'projects' },
       { name: 'board', slug: 'hub-app' },
+      { name: 'board', slug: 'hub-app', parent: 'hub-dvt4t' },
       { name: 'item', slug: 'me', id: 'me-n4k7r' },
       { name: 'new', slug: 'hub-app' },
     ] as Route[]) {

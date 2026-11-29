@@ -17,10 +17,10 @@ export interface TaskCard {
   path: string
 }
 
-export interface Column {
+export interface Column<T extends TaskCard = TaskCard> {
   status: string
   title: string
-  tasks: TaskCard[]
+  tasks: T[]
 }
 
 /** Stavy Tasku v pořadí workflow (README hubu). */
@@ -108,7 +108,10 @@ export function compareTasks(a: TaskCard, b: TaskCard): number {
  * je jen se `showCancelled`. Tasky s neznámým stavem dostanou vlastní sloupce
  * na konci, aby z nástěnky nezmizely.
  */
-export function buildColumns(tasks: TaskCard[], options: { showCancelled: boolean }): Column[] {
+export function buildColumns<T extends TaskCard>(
+  tasks: T[],
+  options: { showCancelled: boolean },
+): Column<T>[] {
   const known: string[] = TASK_STATUSES.filter((s) => options.showCancelled || s !== 'cancelled')
   const unknown = [
     ...new Set(

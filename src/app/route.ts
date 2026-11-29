@@ -3,15 +3,18 @@ import { useEffect, useState } from 'preact/hooks'
 /** Stránky aplikace. URL je v hashi, takže funguje na GitHub Pages bez serveru. */
 export type Route =
   | { name: 'projects' }
-  | { name: 'board'; slug: string }
+  | { name: 'board'; slug: string; parent?: string }
   | { name: 'item'; slug: string; id: string }
   | { name: 'new'; slug: string }
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/
 
 export function parseRoute(hash: string): Route {
-  const parts = hash
-    .replace(/^#\/?/, '')
+  const raw = hash.replace(/^#\/?/, '')
+  const queryAt = raw.indexOf('?')
+  const path = queryAt === -1 ? raw : raw.slice(0, queryAt)
+  const query = new URLSearchParams(queryAt === -1 ? '' : raw.slice(queryAt + 1))
+  const parts = path
     .split('/')
     .filter(Boolean)
     .map((part) => {
@@ -22,7 +25,13 @@ export function parseRoute(hash: string): Route {
       }
     })
   if (!parts.every((p) => SEGMENT.test(p))) return { name: 'projects' }
-  if (parts[0] === 'p' && parts.length === 2) return { name: 'board', slug: parts[1]! }
+  if (parts[0] === 'p' && parts.length === 2) {
+    // Filtr nástěnky podle Epicu nebo Story; neplatné ID se ignoruje.
+    const parent = query.get('parent')
+    return parent && SEGMENT.test(parent)
+      ? { name: 'board', slug: parts[1]!, parent }
+      : { name: 'board', slug: parts[1]! }
+  }
   if (parts[0] === 'p' && parts[2] === 'new' && parts.length === 3) {
     return { name: 'new', slug: parts[1]! }
   }
@@ -36,8 +45,10 @@ export function routeHref(route: Route): string {
   switch (route.name) {
     case 'projects':
       return '#/'
-    case 'board':
-      return `#/p/${encodeURIComponent(route.slug)}`
+    case 'board': {
+      const base = `#/p/${encodeURIComponent(route.slug)}`
+      return route.parent ? `${base}?parent=${encodeURIComponent(route.parent)}` : base
+    }
     case 'item':
       return `#/p/${encodeURIComponent(route.slug)}/item/${encodeURIComponent(route.id)}`
     case 'new':
