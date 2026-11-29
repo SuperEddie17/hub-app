@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { buildColumns } from '../lib/board'
+import { isConflict } from '../lib/github'
+import { missingBeforeTodo, moveItem, moveTargets } from '../lib/move'
+import type { Transition } from '../lib/workflow'
+import { buildColumns, STATUS_TITLES } from '../lib/board'
 import type { CreatedItem } from '../lib/create'
 import { KIND_LABEL } from '../lib/detail'
 import { assignEpicColors, epicColorOf, type EpicColor } from '../lib/epic-color'
@@ -17,6 +20,7 @@ import {
 import type { Project } from '../lib/projects'
 import { claimIdle, formatIdle } from '../lib/stale-claim'
 import { useHub } from './hub-context'
+import { MoveDialog, type MoveDialogState } from './MoveDialog'
 import { useClaimActivity } from './use-claim-activity'
 import { EpicChip } from './EpicChip'
 import { QuickCapture } from './QuickCapture'
@@ -39,6 +43,9 @@ export function Board({ project, parent }: BoardProps) {
   const [showCancelled, setShowCancelled] = useState(false)
   const [showGrouping, setShowGrouping] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [dialog, setDialog] = useState<MoveDialogState | null>(null)
+  const [moving, setMoving] = useState<ReadonlySet<string>>(new Set())
+  const [moveProblem, setMoveProblem] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -71,6 +78,82 @@ export function Board({ project, parent }: BoardProps) {
           }
         : current,
     )
+
+  /** Lokální přepis stavu karty (okamžitý přesun a návrat při chybě). */
+  const patchItem = (id: string, patch: Partial<HierarchyItem>) =>
+    setLoad((current) =>
+      current.status === 'loaded'
+        ? {
+            status: 'loaded',
+            items: current.items.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+          }
+        : current,
+    )
+  const setBusy = (id: string, busy: boolean) =>
+    setMoving((current) => {
+      const next = new Set(current)
+      if (busy) next.add(id)
+      else next.delete(id)
+      return next
+    })
+
+  /** Přesune kartu hned a zapíše jeden commit; při chybě nebo konfliktu ji vrátí. */
+  async function performMove(item: HierarchyItem, transition: Transition, note?: string) {
+    setDialog(null)
+    setMoveProblem(null)
+    const before = { status: item.status, assignee: item.assignee }
+    patchItem(item.id, {
+      status: transition.to,
+      ...(transition.kind === 'release' ? { assignee: '' } : {}),
+    })
+    setBusy(item.id, true)
+    try {
+      await moveItem(client, {
+        path: item.path,
+        kind: item.kind,
+        from: before.status,
+        transition,
+        note,
+      })
+    } catch (error) {
+      patchItem(item.id, before)
+      setMoveProblem(
+        isConflict(error)
+          ? `Položku ${item.id} mezitím změnil někdo jiný. Nic jsem nepřepsal a karta je zpět.`
+          : `Položku ${item.id} se nepodařilo přesunout, karta je zpět. ${error instanceof Error ? error.message : String(error)}`,
+      )
+    } finally {
+      setBusy(item.id, false)
+    }
+  }
+
+  /** Vyžádá poznámku nebo potvrzení, kde to workflow chce; jinak přesune rovnou. */
+  async function startMove(item: HierarchyItem, transition: Transition) {
+    setMoveProblem(null)
+    if (transition.requiresNote) {
+      setDialog({ item, transition, missing: [] })
+      return
+    }
+    if (item.status === 'refinement' && transition.to === 'todo') {
+      setBusy(item.id, true)
+      try {
+        const file = await client.readFile(item.path)
+        const missing = missingBeforeTodo(item.kind, item.status, transition.to, file.content)
+        if (missing.length) {
+          setDialog({ item, transition, missing })
+          return
+        }
+      } catch (error) {
+        setMoveProblem(
+          `Položku ${item.id} se nepodařilo načíst. ${error instanceof Error ? error.message : String(error)}`,
+        )
+        return
+      } finally {
+        setBusy(item.id, false)
+      }
+    }
+    await performMove(item, transition)
+  }
 
   const hierarchy = useMemo(
     () => (load.status === 'loaded' ? buildHierarchy(load.items) : null),
@@ -177,6 +260,30 @@ export function Board({ project, parent }: BoardProps) {
         </div>
       )}
 
+      {moveProblem && (
+        <div class="alert alert-error board-filter" role="alert">
+          <span>{moveProblem}</span>
+          <button
+            type="button"
+            class="button button-small"
+            onClick={() => {
+              setMoveProblem(null)
+              setAttempt((n) => n + 1)
+            }}
+          >
+            Načíst znovu
+          </button>
+        </div>
+      )}
+
+      {dialog && (
+        <MoveDialog
+          state={dialog}
+          onConfirm={(note) => void performMove(dialog.item, dialog.transition, note)}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+
       {load.status === 'loading' && <p class="muted">Načítám tasky…</p>}
 
       {load.status === 'error' && (
@@ -214,6 +321,8 @@ export function Board({ project, parent }: BoardProps) {
                     colors={colors}
                     slug={project.slug}
                     idle={claimIdle(activity.get(task.id), now)}
+                    busy={moving.has(task.id)}
+                    onMove={(transition) => void startMove(task, transition)}
                   />
                 ))}
               </ul>
@@ -263,9 +372,12 @@ interface CardProps {
   slug: string
   /** Doba nečinnosti zaseklého Claimu, jinak `null`. */
   idle: number | null
+  /** Zápis přesunu právě běží. */
+  busy: boolean
+  onMove: (transition: Transition) => void
 }
 
-function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
+function Card({ task, hierarchy, colors, slug, idle, busy, onMove }: CardProps) {
   const blocked = task.blocked !== ''
   const node = hierarchy.byId.get(task.id)
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
@@ -277,7 +389,9 @@ function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
     blocked && 'card-blocked',
     idle !== null && 'card-stale',
     epic && `card-epic epic-${epic.color}`,
+    busy && 'card-moving',
   ]
+  const targets = moveTargets(task)
   return (
     <li class={classes.filter(Boolean).join(' ')} data-id={task.id}>
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
@@ -322,6 +436,28 @@ function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
           </p>
         )}
       </a>
+      {targets.length > 0 && (
+        <label class="card-move">
+          <span class="visually-hidden">Přesunout kartu {task.id} do</span>
+          <select
+            value=""
+            disabled={busy}
+            onChange={(e) => {
+              const target = targets.find((t) => t.to === e.currentTarget.value)
+              e.currentTarget.value = ''
+              if (target) onMove(target)
+            }}
+          >
+            <option value="">Přesunout do…</option>
+            {targets.map((t) => (
+              <option key={t.to} value={t.to}>
+                {STATUS_TITLES[t.to] ?? t.to}
+                {t.kind === 'release' ? ' (uvolnit Claim)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </li>
   )
 }

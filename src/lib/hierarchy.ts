@@ -16,6 +16,8 @@ export interface HierarchyItem extends TaskCard {
   parent: string
   /** Ruční barva Epicu z pole `color` (název z palety), jinak chybí. */
   color?: string
+  /** Odkaz na PR z hlavičky; rozhoduje, jestli jde z `review` rovnou do `done`. */
+  pr?: string
 }
 
 export interface ParentIssue {
@@ -62,6 +64,7 @@ export function toHierarchyItem(
   const { fields } = parseItem(content)
   const item: HierarchyItem = { ...card, kind, parent: fields.parent ?? '' }
   if (fields.color) item.color = fields.color
+  if (fields.pr) item.pr = fields.pr
   return item
 }
 
