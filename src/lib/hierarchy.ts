@@ -156,6 +156,11 @@ export function descendantTasks(node: TreeNode): HierarchyItem[] {
   )
 }
 
+/** Všechny položky pod uzlem (Story i Tasky), bez uzlu samotného. */
+export function descendantItems(node: TreeNode): HierarchyItem[] {
+  return node.children.flatMap((child) => [child.item, ...descendantItems(child)])
+}
+
 /**
  * Epic, pod který položka patří: přímý rodič, nebo Epic její Story.
  * Epic vrátí sám sebe. Bez platného Epicu `null`.
@@ -198,6 +203,17 @@ export function parentOptions(hierarchy: Hierarchy): FilterOption[] {
     ]),
     ...loose.map((story) => option(story, 0)),
   ]
+}
+
+/** Hodnota filtru nástěnky pro položky bez rodiče (nepoužitelná jako ID, to má prefix klíče). */
+export const NO_PARENT = 'none'
+
+/**
+ * Položky bez rodiče: na nejvyšší úrovni stromu, tedy i s neplatným rodičem, který
+ * se na kartě ukáže jako chyba.
+ */
+export function itemsWithoutParent(hierarchy: Hierarchy): HierarchyItem[] {
+  return hierarchy.roots.map((node) => node.item)
 }
 
 /**

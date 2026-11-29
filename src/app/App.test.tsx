@@ -356,6 +356,7 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
     const select = screen.getByLabelText('Filtr podle Epicu nebo Story') as HTMLSelectElement
     expect([...select.options].map((o) => o.textContent)).toEqual([
       'Všechny Epicy a Story',
+      'Bez Epicu a Story',
       'Epic: Hierarchie',
       '\u00a0\u00a0\u00a0└ Story: Procházení',
       'Story: Volná story',
@@ -367,6 +368,56 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
     location.hash = screen.getByRole('link', { name: 'Zrušit filtr' }).getAttribute('href')!
     await waitFor(() => expect(shown()).toHaveLength(5))
     expect(screen.queryByRole('link', { name: 'Zrušit filtr' })).toBeNull()
+  })
+
+  it('Epicy a Story jdou přepínačem přidat na nástěnku podle jejich stavu', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(shown()).not.toContain('hub-eeeee')
+    fireEvent.click(screen.getByLabelText('Zobrazit Epicy a Story'))
+    expect(shown()).toEqual([
+      'hub-eeeee',
+      'hub-ooooo',
+      'hub-sssss',
+      'hub-t0001',
+      'hub-t0002',
+      'hub-t0003',
+      'hub-t0004',
+      'hub-t0005',
+    ])
+    const todo = screen.getByRole('listitem', { name: 'ToDo' })
+    expect(todo.querySelector('[data-id="hub-eeeee"] .badge')!.textContent).toBe('Epic')
+    expect(todo.querySelector('[data-id="hub-sssss"] .badge')!.textContent).toBe('Story')
+    expect(card('hub-t0004')!.querySelector('.badge')).toBeNull()
+    expect(card('hub-eeeee')!.className).toContain('card-epic')
+    expect(card('hub-eeeee')!.querySelector('a')!.getAttribute('href')).toBe(
+      '#/p/hub-app/item/hub-eeeee',
+    )
+    expect(todo.querySelector('.column-count')!.textContent).toBe(
+      String(todo.querySelectorAll('.card-task').length),
+    )
+  })
+
+  it('filtr Epicem s přepínačem ukáže i jeho Story', async () => {
+    start('#/p/hub-app?parent=hub-eeeee')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    fireEvent.click(screen.getByLabelText('Zobrazit Epicy a Story'))
+    expect(shown()).toEqual(['hub-sssss', 'hub-t0001', 'hub-t0002', 'hub-t0003'])
+  })
+
+  it('filtr „Bez Epicu a Story“ ukáže jen položky bez rodiče a jde zrušit', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const select = screen.getByLabelText('Filtr podle Epicu nebo Story') as HTMLSelectElement
+    fireEvent.change(select, { target: { value: 'none' } })
+    await waitFor(() => expect(location.hash).toBe('#/p/hub-app?parent=none'))
+    await waitFor(() => expect(shown()).toEqual(['hub-t0004', 'hub-t0005']))
+    expect(screen.getByText('Jen položky bez Epicu a Story')).toBeTruthy()
+    expect(select.value).toBe('none')
+    fireEvent.click(screen.getByLabelText('Zobrazit Epicy a Story'))
+    expect(shown()).toEqual(['hub-eeeee', 'hub-ooooo', 'hub-t0004', 'hub-t0005'])
+    location.hash = screen.getByRole('link', { name: 'Zrušit filtr' }).getAttribute('href')!
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Zrušit filtr' })).toBeNull())
   })
 
   it('filtr Story z URL ukáže jen její Tasky', async () => {
