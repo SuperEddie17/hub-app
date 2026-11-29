@@ -6,6 +6,7 @@ import type { Project } from '../lib/projects'
 import { renderMarkdown } from '../ui/markdown'
 import { useHub } from './hub-context'
 import { routeHref } from './route'
+import { HeaderEditor } from './HeaderEditor'
 import { ItemActions } from './ItemActions'
 
 type Load =
@@ -82,6 +83,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
   const status = fields.status ?? ''
   const blocked = fields.blocked ?? ''
   const labels = parseList(fields.labels ?? '')
+  const [editing, setEditing] = useState(false)
 
   return (
     <>
@@ -135,6 +137,16 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
         <Field label="Claimed">{fields['claimed-at']}</Field>
         <Field label="Založeno">{fields.created}</Field>
       </dl>
+
+      <button
+        type="button"
+        class="button detail-edit-toggle"
+        aria-expanded={editing}
+        onClick={() => setEditing((v) => !v)}
+      >
+        {editing ? 'Zavřít úpravu hlavičky' : 'Upravit hlavičku'}
+      </button>
+      {editing && <HeaderEditor item={item} slug={slug} onSaved={onSaved} onReload={onReload} />}
 
       <ItemActions item={item} onSaved={onSaved} onReload={onReload} />
 

@@ -640,3 +640,176 @@ describe('App – nová položka', () => {
     expect(screen.queryByRole('button', { name: /Založit/ })).toBeNull()
   })
 })
+
+describe('App – úprava hlavičky', () => {
+  const TASK = `---
+id: hub-aaaaa
+title: Přihlášení
+status: in-progress
+priority: medium
+parent: hub-sssss
+assignee: agent:claude-code
+repo:
+pr:
+blocked:
+plan-approval: false
+claimed-at: 2026-11-29T13:21:00Z
+labels: [auth]
+created: 2026-11-29
+---
+# Přihlášení
+
+## Popis
+Text.
+
+## Log
+- 2026-11-29 agent:claude-code: Claim.
+`
+  const STORY = (id: string, title: string, status = 'todo') =>
+    `---\nid: ${id}\ntitle: ${title}\nstatus: ${status}\nparent:\n---\n# ${title}\n`
+  const PATH = 'projects/hub-app/tasks/hub-aaaaa.md'
+
+  function start(path = PATH, extra: HubFiles = {}) {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+      [PATH]: TASK,
+      'projects/hub-app/stories/hub-sssss.md': STORY('hub-sssss', 'Přehled práce'),
+      'projects/hub-app/stories/hub-ttttt.md': STORY('hub-ttttt', 'Zakládání'),
+      'projects/hub-app/stories/hub-ddddd.md': STORY('hub-ddddd', 'Hotová', 'done'),
+      'projects/hub-app/epics/hub-eeeee.md': STORY('hub-eeeee', 'Správa backlogu'),
+      ...extra,
+    }
+    const writes: WriteCall[] = []
+    const id = path.replace(/^.*\/(hub-\w+)\.md$/, '$1')
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/#/p/hub-app/item/${id}`)
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    return { files, writes }
+  }
+
+  async function open() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit hlavičku' }))
+    return screen.getByRole('region', { name: 'Úprava hlavičky' })
+  }
+
+  const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+
+  it('nenabízí pole workflow', async () => {
+    start()
+    const panel = await open()
+    const names = [...panel.querySelectorAll('input, select, textarea')].map(
+      (el) => (el as HTMLInputElement).name,
+    )
+    expect(names).toEqual(['title', 'priority', 'labels', 'parent'])
+  })
+
+  it('změna názvu = jeden commit, upraví title i nadpis a nic jiného', async () => {
+    const { files, writes } = start()
+    await open()
+    expect(screen.getByRole('button', { name: 'Uložit název' })).toHaveProperty('disabled', true)
+    fireEvent.input(input('Název'), { target: { value: 'Přihlášení tokenem' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit název' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toMatchObject({
+      path: PATH,
+      sha: fakeSha(TASK),
+      message: 'hub-aaaaa: úprava title',
+    })
+    expect(files[PATH]).toMatch(
+      new RegExp(
+        '^' +
+          escape(
+            TASK.replace('title: Přihlášení\n', 'title: Přihlášení tokenem\n').replace(
+              '# Přihlášení\n',
+              '# Přihlášení tokenem\n',
+            ),
+          ) +
+          '- \\d{4}-\\d{2}-\\d{2} me: title: Přihlášení → Přihlášení tokenem\\n$',
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('.detail-title')!.textContent).toBe('Přihlášení tokenem'),
+    )
+  })
+
+  it('priorita a labels se ukládají každé zvlášť', async () => {
+    const { files, writes } = start()
+    await open()
+    fireEvent.change(input('Priorita'), { target: { value: 'high' } })
+    fireEvent.input(input('Labels (oddělené čárkou)'), { target: { value: 'auth, ui' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit prioritu' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-aaaaa: úprava priority')
+    expect(writes[0]!.content).toContain('labels: [auth]\n')
+    // Rozepsané labels po uložení priority zůstaly.
+    expect(input('Labels (oddělené čárkou)').value).toBe('auth, ui')
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit labels' }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]).toMatchObject({
+      sha: fakeSha(writes[0]!.content),
+      message: 'hub-aaaaa: úprava labels',
+    })
+    expect(files[PATH]).toContain('priority: high\n')
+    expect(files[PATH]).toContain('labels: [auth, ui]\n')
+    expect(files[PATH]).toMatch(
+      /me: priority: medium → high\n- [\d-]+ me: labels: \[auth\] → \[auth, ui\]\n$/,
+    )
+  })
+
+  it('rodiče nabízí podle README bez sebe a hotových, jde ho smazat', async () => {
+    const { files, writes } = start()
+    await open()
+    const select = input('Rodič (Story nebo Epic, volitelné)') as unknown as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    const values = [...select.options].map((o) => o.value)
+    expect(values).toEqual(['', 'hub-eeeee', 'hub-sssss', 'hub-ttttt'])
+    expect(select.value).toBe('hub-sssss')
+
+    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit rodiče' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-aaaaa: úprava parent')
+    expect(files[PATH]).toContain('\nparent:\n')
+    expect(files[PATH]).toMatch(/me: parent: hub-sssss → —\n$/)
+    // Soubor zůstal na svém místě.
+    expect(writes[0]!.path).toBe(PATH)
+  })
+
+  it('Story nabízí jen Epicy, Epic rodiče nemá', async () => {
+    const storyPath = 'projects/hub-app/stories/hub-ttttt.md'
+    start(storyPath)
+    await open()
+    const select = input('Rodič (Epic, volitelné)') as unknown as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'hub-eeeee'])
+    cleanup()
+    start('projects/hub-app/epics/hub-eeeee.md')
+    const panel = await open()
+    expect(panel.querySelector('select[name="parent"]')).toBeNull()
+  })
+
+  it('při konfliktu nic nepřepíše, po načtení rozepsaný název zůstane', async () => {
+    const { files, writes } = start()
+    await open()
+    const external = TASK + '- 2026-11-30 agent:claude-code: Mezitím.\n'
+    files[PATH] = external
+    fireEvent.input(input('Název'), { target: { value: 'Nový název' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit název' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('nic jsem nepřepsal')
+    expect(files[PATH]).toBe(external)
+    expect(writes).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(input('Název').value).toBe('Nový název')
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit název' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(external))
+    expect(files[PATH]).toContain('Mezitím.\n- ')
+  })
+})
+
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}

@@ -763,3 +763,31 @@ a.button {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Úprava hlavičky */
+
+.detail-edit-toggle {
+  align-self: flex-start;
+  margin: 0 0 12px;
+}
+
+.edit-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.edit-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.edit-row .field input,
+.edit-row .field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.edit-row > .button {
+  flex-shrink: 0;
+}
