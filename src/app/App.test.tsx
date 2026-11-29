@@ -380,6 +380,115 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
   })
 })
 
+describe('App – hierarchie projektu', () => {
+  const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': fm(
+      'hub-eeeee',
+      'title: Hierarchie\nstatus: todo\npriority: high',
+    ),
+    'projects/hub-app/epics/hub-edone.md': fm('hub-edone', 'title: Starý epic\nstatus: done'),
+    'projects/hub-app/stories/hub-sssss.md': fm(
+      'hub-sssss',
+      'title: Procházení\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0001.md': fm(
+      'hub-t0001',
+      'title: Strom\nstatus: done\nparent: hub-sssss',
+    ),
+    'projects/hub-app/tasks/hub-t0002.md': fm(
+      'hub-t0002',
+      'title: Karta\nstatus: in-progress\nparent: hub-sssss\nassignee: agent:claude-code\nblocked: čeká na API',
+    ),
+    'projects/hub-app/tasks/hub-t0003.md': fm(
+      'hub-t0003',
+      'title: Přímo v Epicu\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0004.md': fm('hub-t0004', 'title: Bez rodiče\nstatus: todo'),
+    'projects/hub-app/tasks/hub-t0005.md': fm(
+      'hub-t0005',
+      'title: Ztracený\nstatus: todo\nparent: hub-nikde',
+    ),
+    'projects/hub-app/tasks/hub-t0006.md': fm('hub-t0006', 'title: Zrušený\nstatus: cancelled'),
+  }
+
+  function start(hash: string) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+  }
+
+  const node = (id: string) => document.querySelector(`.tree-node[data-id="${id}"]`)
+  const row = (id: string) => node(id)!.querySelector(':scope > .tree-row')!
+  const ids = (section: HTMLElement) =>
+    [...section.querySelectorAll(':scope > .tree > .tree-node')].map((n) =>
+      n.getAttribute('data-id'),
+    )
+
+  it('z nástěnky přepne na hierarchii s vlastní URL a zpět', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const tabs = screen.getByRole('navigation', { name: 'Pohled na projekt' })
+    expect(within(tabs).getByRole('link', { name: 'Nástěnka' }).getAttribute('aria-current')).toBe(
+      'page',
+    )
+    location.hash = within(tabs).getByRole('link', { name: 'Hierarchie' }).getAttribute('href')!
+    expect(await screen.findByRole('region', { name: 'Epicy' })).toBeTruthy()
+    expect(location.hash).toBe('#/p/hub-app/hierarchy')
+    const tabsNow = screen.getByRole('navigation', { name: 'Pohled na projekt' })
+    expect(
+      within(tabsNow).getByRole('link', { name: 'Hierarchie' }).getAttribute('aria-current'),
+    ).toBe('page')
+    location.hash = within(tabsNow).getByRole('link', { name: 'Nástěnka' }).getAttribute('href')!
+    expect(await screen.findByRole('list', { name: 'Nástěnka' })).toBeTruthy()
+  })
+
+  it('ukáže strom Epic → Story → Task a položky bez rodiče zvlášť', async () => {
+    start('#/p/hub-app/hierarchy')
+    const epics = await screen.findByRole('region', { name: 'Epicy' })
+    expect(ids(epics)).toEqual(['hub-eeeee', 'hub-edone'])
+    const epicChildren = [...node('hub-eeeee')!.querySelectorAll(':scope > .tree > .tree-node')]
+    expect(epicChildren.map((n) => n.getAttribute('data-id'))).toEqual(['hub-sssss', 'hub-t0003'])
+    expect(node('hub-sssss')!.querySelectorAll('.tree-node')).toHaveLength(2)
+    const loose = screen.getByRole('region', { name: 'Bez rodiče' })
+    expect(ids(loose)).toEqual(['hub-t0004', 'hub-t0005', 'hub-t0006'])
+    expect(row('hub-t0005').querySelector('.tree-issue')!.textContent).toContain('hub-nikde')
+    expect(row('hub-t0004').getAttribute('href')).toBe('#/p/hub-app/item/hub-t0004')
+  })
+
+  it('Epic a Story ukazují stav, prioritu a postup, Task stav, assignee a blokaci', async () => {
+    start('#/p/hub-app/hierarchy')
+    await screen.findByRole('region', { name: 'Epicy' })
+    const epic = row('hub-eeeee').textContent!
+    expect(epic).toContain('ToDo')
+    expect(epic).toContain('high')
+    expect(epic).toContain('Děti: 0/2')
+    expect(epic).toContain('Tasky: 1/3')
+    expect(row('hub-sssss').textContent).toContain('Děti: 1/2')
+    expect(row('hub-sssss').textContent).not.toContain('Tasky:')
+    const task = row('hub-t0002')
+    expect(task.textContent).toContain('In Progress')
+    expect(task.textContent).toContain('agent:claude-code')
+    expect(task.textContent).toContain('Blokováno: čeká na API')
+    expect(task.className).toContain('tree-row-blocked')
+    expect(task.querySelector('.priority')).toBeNull()
+  })
+
+  it('hotové a zrušené jdou skrýt, rodič otevřených zůstane', async () => {
+    start('#/p/hub-app/hierarchy')
+    await screen.findByRole('region', { name: 'Epicy' })
+    fireEvent.click(screen.getByLabelText('Skrýt hotové a zrušené'))
+    expect(node('hub-edone')).toBeNull()
+    expect(node('hub-t0001')).toBeNull()
+    expect(node('hub-t0006')).toBeNull()
+    expect(node('hub-t0002')).not.toBeNull()
+    expect(row('hub-sssss').textContent).toContain('Děti: 1/2')
+    fireEvent.click(screen.getByLabelText('Skrýt hotové a zrušené'))
+    expect(node('hub-edone')).not.toBeNull()
+  })
+})
+
 describe('App – detail položky', () => {
   const TASK = `---
 id: hub-aaaaa

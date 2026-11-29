@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { loadProjects, type Project } from '../lib/projects'
 import { Board } from './Board'
+import { Hierarchy } from './Hierarchy'
 import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
 import { NewItem } from './NewItem'
@@ -104,6 +105,7 @@ export function Workspace() {
     return <NewItem key={project.slug} project={project} />
   }
 
+  const view = route.name === 'hierarchy' ? 'hierarchy' : 'board'
   return (
     <section>
       <nav class="subbar" aria-label="Navigace">
@@ -120,7 +122,27 @@ export function Workspace() {
           + Nová<span class="wide-only"> položka</span>
         </a>
       </nav>
-      <Board key={project.slug} project={project} parent={route.parent} />
+      <nav class="view-tabs" aria-label="Pohled na projekt">
+        <a
+          class="view-tab"
+          href={routeHref({ name: 'board', slug: project.slug })}
+          aria-current={view === 'board' ? 'page' : undefined}
+        >
+          Nástěnka
+        </a>
+        <a
+          class="view-tab"
+          href={routeHref({ name: 'hierarchy', slug: project.slug })}
+          aria-current={view === 'hierarchy' ? 'page' : undefined}
+        >
+          Hierarchie
+        </a>
+      </nav>
+      {route.name === 'hierarchy' ? (
+        <Hierarchy key={project.slug} project={project} />
+      ) : (
+        <Board key={project.slug} project={project} parent={route.parent} />
+      )}
     </section>
   )
 }
