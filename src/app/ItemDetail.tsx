@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { KIND_LABEL, loadItem, type LoadedItem } from '../lib/detail'
 import { parseList, type ItemSection } from '../lib/item'
 import { EDITABLE_SECTIONS, isEditableSection, SECTION_ORDER } from '../lib/sections'
@@ -11,6 +11,9 @@ import { HeaderEditor } from './HeaderEditor'
 import { SectionEditor } from './SectionEditor'
 import { ItemActions } from './ItemActions'
 import { ItemChildren } from './ItemChildren'
+import { EpicChip } from './EpicChip'
+import { useHierarchy, type HierarchyLoad } from './use-hierarchy'
+import { assignEpicColors, epicColorOf } from '../lib/epic-color'
 
 type Load =
   | { status: 'loading' }
@@ -73,6 +76,15 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
   )
 }
 
+/** Štítek Epicu položky v jeho barvě; bez Epicu nebo při chybě načtení nic. */
+function DetailEpic({ load, id }: { load: HierarchyLoad; id: string }) {
+  const epic = useMemo(() => {
+    if (load.status !== 'loaded') return null
+    return epicColorOf(load.hierarchy, assignEpicColors(load.hierarchy), id)
+  }, [load, id])
+  return epic ? <EpicChip title={epic.epic.title} color={epic.color} /> : null
+}
+
 /** Sekce, které detail ukáže nahoře a zvýrazněné. */
 const PINNED_SECTIONS: Record<LoadedItem['kind'], readonly string[]> = {
   task: [],
@@ -94,6 +106,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
   const blocked = fields.blocked ?? ''
   const labels = parseList(fields.labels ?? '')
   const [editing, setEditing] = useState(false)
+  const hierarchy = useHierarchy(slug, item.sha)
   const [editingSection, setEditingSection] = useState<string | null>(null)
   const all = withEditableSections(item.kind, sections)
   // Roadmap Epicu je hned nahoře a zvýrazněná, ostatní sekce v pořadí souboru.
@@ -121,6 +134,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
         <p class="detail-kicker">
           <span class="badge">{KIND_LABEL[item.kind]}</span>
           <code>{item.id}</code>
+          <DetailEpic load={hierarchy.load} id={item.id} />
         </p>
         <h2 class="detail-title">{title}</h2>
       </header>
@@ -182,7 +196,9 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
 
       {pinned.map(renderSection)}
 
-      {item.kind !== 'task' && <ItemChildren slug={slug} id={item.id} />}
+      {item.kind !== 'task' && (
+        <ItemChildren slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
+      )}
 
       {rest.map(renderSection)}
     </>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { STATUS_TITLES } from '../lib/board'
 import { KIND_LABEL } from '../lib/detail'
+import { assignEpicColors, type EpicColor } from '../lib/epic-color'
 import {
   filterTree,
   loadHierarchy,
@@ -45,6 +46,11 @@ export function Hierarchy({ project }: { project: Project }) {
     () => (load.status === 'loaded' ? filterTree(load.hierarchy.roots, { hideClosed }) : []),
     [load, hideClosed],
   )
+  const colors = useMemo(
+    () =>
+      load.status === 'loaded' ? assignEpicColors(load.hierarchy) : new Map<string, EpicColor>(),
+    [load],
+  )
   const epics = tree.filter((n) => n.item.kind === 'epic')
   const loose = tree.filter((n) => n.item.kind !== 'epic')
 
@@ -85,7 +91,7 @@ export function Hierarchy({ project }: { project: Project }) {
           <section class="tree-section" aria-label="Epicy">
             <h3 class="tree-section-title">Epicy</h3>
             {epics.length ? (
-              <TreeList nodes={epics} slug={project.slug} />
+              <TreeList nodes={epics} slug={project.slug} colors={colors} />
             ) : (
               <p class="muted">Žádné{hideClosed ? ' otevřené' : ''} Epicy.</p>
             )}
@@ -93,7 +99,7 @@ export function Hierarchy({ project }: { project: Project }) {
           <section class="tree-section" aria-label="Bez rodiče">
             <h3 class="tree-section-title">Bez rodiče</h3>
             {loose.length ? (
-              <TreeList nodes={loose} slug={project.slug} />
+              <TreeList nodes={loose} slug={project.slug} colors={colors} />
             ) : (
               <p class="muted">Všechno má rodiče.</p>
             )}
@@ -104,7 +110,12 @@ export function Hierarchy({ project }: { project: Project }) {
   )
 }
 
-function TreeList({ nodes, slug }: { nodes: TreeNode[]; slug: string }) {
+interface TreeProps {
+  slug: string
+  colors: Map<string, EpicColor>
+}
+
+function TreeList({ nodes, slug, colors }: TreeProps & { nodes: TreeNode[] }) {
   return (
     <ul class="tree">
       {nodes.map((node) => (
@@ -114,16 +125,19 @@ function TreeList({ nodes, slug }: { nodes: TreeNode[]; slug: string }) {
           data-id={node.item.id}
           data-status={node.item.status}
         >
-          <Row node={node} slug={slug} />
-          {node.children.length > 0 && <TreeList nodes={node.children} slug={slug} />}
+          <Row node={node} slug={slug} colors={colors} />
+          {node.children.length > 0 && (
+            <TreeList nodes={node.children} slug={slug} colors={colors} />
+          )}
         </li>
       ))}
     </ul>
   )
 }
 
-function Row({ node, slug }: { node: TreeNode; slug: string }) {
+function Row({ node, slug, colors }: TreeProps & { node: TreeNode }) {
   const { item, progress, taskProgress, parentIssue } = node
+  const color = item.kind === 'epic' ? colors.get(item.id) : undefined
   const isTask = item.kind === 'task'
   // U Epicu se Story je postup všech Tasků jiný než postup přímých dětí.
   const showTasks =
@@ -135,7 +149,14 @@ function Row({ node, slug }: { node: TreeNode; slug: string }) {
 
   return (
     <a
-      class={`tree-row${item.blocked ? ' tree-row-blocked' : ''}`}
+      class={[
+        'tree-row',
+        item.blocked && 'tree-row-blocked',
+        color && `tree-row-epic epic-${color}`,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      data-color={color}
       href={routeHref({ name: 'item', slug, id: item.id })}
     >
       <span class="tree-main">

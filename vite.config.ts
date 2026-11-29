@@ -65,5 +65,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: false,
+    // epic-color.test.ts čte paletu ze styles.css (?raw); bez toho Vitest CSS vyprázdní.
+    css: { include: [/styles\.css/] },
   },
 })
