@@ -6,7 +6,7 @@ import type { Project } from '../lib/projects'
 import { renderMarkdown } from '../ui/markdown'
 import { useHub } from './hub-context'
 import { routeHref } from './route'
-import { StatusPanel } from './StatusPanel'
+import { ItemActions } from './ItemActions'
 
 type Load =
   | { status: 'loading' }
@@ -136,7 +136,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
         <Field label="Založeno">{fields.created}</Field>
       </dl>
 
-      <StatusPanel item={item} onSaved={onSaved} onReload={onReload} />
+      <ItemActions item={item} onSaved={onSaved} onReload={onReload} />
 
       {sections.map((section) => (
         <section key={section.title} class="detail-section">
