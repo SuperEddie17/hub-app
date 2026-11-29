@@ -275,11 +275,13 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
   const shown = () =>
     [...document.querySelectorAll('.card-task')].map((c) => c.getAttribute('data-id')).sort()
 
-  it('karta ukazuje typ a název rodiče, neplatný rodič je označený', async () => {
+  it('karta ukazuje Epic a přímého rodiče v jednom řádku, neplatný rodič je označený', async () => {
     start('#/p/hub-app')
     await screen.findByRole('list', { name: 'Nástěnka' })
-    expect(card('hub-t0002')!.querySelector('.card-parent')!.textContent).toBe('Story Procházení')
-    expect(card('hub-t0003')!.querySelector('.card-parent')!.textContent).toBe('Epic Hierarchie')
+    const underStory = card('hub-t0002')!.querySelectorAll('.card-parent')
+    expect(underStory).toHaveLength(1)
+    expect(underStory[0]!.textContent).toBe('Epic: Hierarchie· Story Procházení')
+    expect(card('hub-t0003')!.querySelector('.card-parent')!.textContent).toBe('Epic: Hierarchie')
     expect(card('hub-t0004')!.querySelector('.card-parent')).toBeNull()
     const lost = card('hub-t0005')!.querySelector('.card-parent')!
     expect(lost.className).toContain('card-parent-invalid')
@@ -559,6 +561,88 @@ Druhá fáze.
     expect(order).toEqual(['Roadmap', 'Děti', 'Popis', 'Log'])
     expect(screen.getByRole('button', { name: 'Upravit Roadmap' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Popis' }).className).not.toContain('highlight')
+  })
+})
+
+describe('App – barva Epicu', () => {
+  const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': fm(
+      'hub-eeeee',
+      'title: Hierarchie a Roadmapa v UI s dlouhým názvem\nstatus: todo\ncolor: teal',
+    ),
+    'projects/hub-app/stories/hub-sssss.md': fm(
+      'hub-sssss',
+      'title: Procházení\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/stories/hub-ooooo.md': fm('hub-ooooo', 'title: Volná story\nstatus: todo'),
+    'projects/hub-app/tasks/hub-t0001.md': fm(
+      'hub-t0001',
+      'title: Pod Story\nstatus: todo\nparent: hub-sssss\nblocked: čeká',
+    ),
+    'projects/hub-app/tasks/hub-t0002.md': fm(
+      'hub-t0002',
+      'title: Pod volnou Story\nstatus: todo\nparent: hub-ooooo',
+    ),
+    'projects/hub-app/tasks/hub-t0003.md': fm('hub-t0003', 'title: Bez rodiče\nstatus: todo'),
+  }
+
+  function start(hash: string) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+  }
+  const card = (id: string) => document.querySelector(`.card-task[data-id="${id}"]`)!
+
+  it('Task pod Story má proužek a štítek Epicu té Story, blokace je rámeček', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const task = card('hub-t0001')
+    expect(task.className).toContain('card-epic')
+    expect(task.className).toContain('epic-teal')
+    expect(task.className).toContain('card-blocked')
+    const chip = task.querySelector('.epic-chip')!
+    expect(chip.getAttribute('title')).toBe('Epic: Hierarchie a Roadmapa v UI s dlouhým názvem')
+    expect(chip.querySelector('.epic-chip-name')!.textContent).toBe(
+      'Hierarchie a Roadmapa v UI s dlouhým názvem',
+    )
+  })
+
+  it('Task bez Epicu je neutrální, i pod Story bez Epicu', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    for (const id of ['hub-t0002', 'hub-t0003']) {
+      expect(card(id).className).not.toContain('card-epic')
+      expect(card(id).querySelector('.epic-chip')).toBeNull()
+    }
+    expect(card('hub-t0002').querySelector('.card-parent')!.textContent).toBe('Story Volná story')
+  })
+
+  it('detail ukazuje štítek Epicu ve stejné barvě', async () => {
+    start('#/p/hub-app/item/hub-t0001')
+    await screen.findByRole('heading', { name: 'Pod Story', level: 2 })
+    const chip = await waitFor(() => {
+      const el = document.querySelector('.detail-kicker .epic-chip')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(chip.className).toContain('epic-teal')
+  })
+
+  it('detail položky bez Epicu štítek nemá', async () => {
+    start('#/p/hub-app/item/hub-t0003')
+    await screen.findByRole('heading', { name: 'Bez rodiče', level: 2 })
+    // Hierarchie z testovacího klienta je načtená po pár mikroúlohách.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(document.querySelector('.detail-kicker .epic-chip')).toBeNull()
+  })
+
+  it('Epic v Hierarchii má proužek své barvy', async () => {
+    start('#/p/hub-app/hierarchy')
+    await screen.findByRole('region', { name: 'Epicy' })
+    const row = document.querySelector('.tree-node[data-id="hub-eeeee"] > .tree-row')!
+    expect(row.className).toContain('epic-teal')
   })
 })
 

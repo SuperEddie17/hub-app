@@ -1,47 +1,19 @@
-import { useEffect, useState } from 'preact/hooks'
 import { STATUS_TITLES } from '../lib/board'
 import { KIND_LABEL } from '../lib/detail'
-import { loadHierarchy, type Hierarchy } from '../lib/hierarchy'
-import { useHub } from './hub-context'
 import { routeHref } from './route'
-
-type Load =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'loaded'; hierarchy: Hierarchy }
+import type { HierarchyLoad } from './use-hierarchy'
 
 export interface ItemChildrenProps {
   slug: string
   /** ID Epicu nebo Story. */
   id: string
+  /** Hierarchie načtená detailem; chyba tady detail položky neshodí. */
+  load: HierarchyLoad
+  onRetry: () => void
 }
 
-/**
- * Přímé děti Epicu (Story a Tasky) nebo Story (Tasky) s postupem. Hierarchie
- * se načítá zvlášť, takže chyba tady detail položky neshodí.
- */
-export function ItemChildren({ slug, id }: ItemChildrenProps) {
-  const { client } = useHub()
-  const [load, setLoad] = useState<Load>({ status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoad({ status: 'loading' })
-    loadHierarchy(client, slug).then(
-      (hierarchy) => !cancelled && setLoad({ status: 'loaded', hierarchy }),
-      (error: unknown) =>
-        !cancelled &&
-        setLoad({
-          status: 'error',
-          message: error instanceof Error ? error.message : 'Děti se nepodařilo načíst.',
-        }),
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [client, slug, id, attempt])
-
+/** Přímé děti Epicu (Story a Tasky) nebo Story (Tasky) s postupem. */
+export function ItemChildren({ slug, id, load, onRetry }: ItemChildrenProps) {
   const node = load.status === 'loaded' ? load.hierarchy.byId.get(id) : undefined
   const progress = node?.progress
 
@@ -64,7 +36,7 @@ export function ItemChildren({ slug, id }: ItemChildrenProps) {
       {load.status === 'error' && (
         <div class="alert alert-error" role="alert">
           <p>Děti se nepodařilo načíst. {load.message}</p>
-          <button type="button" class="button" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" class="button" onClick={onRetry}>
             Zkusit znovu
           </button>
         </div>

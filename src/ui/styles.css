@@ -445,11 +445,6 @@ body {
   font-size: 0.85rem;
 }
 
-.card-blocked {
-  border-color: var(--danger);
-  border-left-width: 4px;
-}
-
 .card-blocked-reason {
   margin-top: 8px !important;
   padding: 6px 8px;
@@ -1250,4 +1245,139 @@ a.button {
   border-left-width: 4px;
   border-radius: 8px;
   background: var(--surface);
+}
+
+/*
+ * Barvy Epiců (src/lib/epic-color.ts). `--epic-<barva>` je proužek a okraj
+ * (kontrast ≥ 3 : 1 vůči --surface), `--epic-<barva>-bg` pozadí štítku
+ * s textem --text (kontrast ≥ 4,5 : 1). Hodnoty kontroluje epic-color.test.ts.
+ */
+:root {
+  --epic-blue: #2563eb;
+  --epic-blue-bg: #dbeafe;
+  --epic-green: #15803d;
+  --epic-green-bg: #dcfce7;
+  --epic-orange: #c2410c;
+  --epic-orange-bg: #ffedd5;
+  --epic-purple: #9333ea;
+  --epic-purple-bg: #f3e8ff;
+  --epic-pink: #db2777;
+  --epic-pink-bg: #fce7f3;
+  --epic-teal: #0f766e;
+  --epic-teal-bg: #ccfbf1;
+  --epic-brown: #92400e;
+  --epic-brown-bg: #f5e6d3;
+  --epic-olive: #4d7c0f;
+  --epic-olive-bg: #ecfccb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --epic-blue: #60a5fa;
+    --epic-blue-bg: #1e3a8a;
+    --epic-green: #4ade80;
+    --epic-green-bg: #14532d;
+    --epic-orange: #fb923c;
+    --epic-orange-bg: #7c2d12;
+    --epic-purple: #c084fc;
+    --epic-purple-bg: #581c87;
+    --epic-pink: #f472b6;
+    --epic-pink-bg: #831843;
+    --epic-teal: #2dd4bf;
+    --epic-teal-bg: #134e4a;
+    --epic-brown: #d6a26b;
+    --epic-brown-bg: #5a3a1a;
+    --epic-olive: #a3e635;
+    --epic-olive-bg: #365314;
+  }
+}
+
+.epic-blue {
+  --epic: var(--epic-blue);
+  --epic-bg: var(--epic-blue-bg);
+}
+.epic-green {
+  --epic: var(--epic-green);
+  --epic-bg: var(--epic-green-bg);
+}
+.epic-orange {
+  --epic: var(--epic-orange);
+  --epic-bg: var(--epic-orange-bg);
+}
+.epic-purple {
+  --epic: var(--epic-purple);
+  --epic-bg: var(--epic-purple-bg);
+}
+.epic-pink {
+  --epic: var(--epic-pink);
+  --epic-bg: var(--epic-pink-bg);
+}
+.epic-teal {
+  --epic: var(--epic-teal);
+  --epic-bg: var(--epic-teal-bg);
+}
+.epic-brown {
+  --epic: var(--epic-brown);
+  --epic-bg: var(--epic-brown-bg);
+}
+.epic-olive {
+  --epic: var(--epic-olive);
+  --epic-bg: var(--epic-olive-bg);
+}
+
+/* Štítek Epicu: barevná tečka a název; barva není jediný nosič informace. */
+.epic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--epic, var(--border));
+  border-radius: 999px;
+  background: var(--epic-bg, transparent);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.epic-chip::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--epic);
+}
+
+.epic-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-parent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.card-parent-line .epic-chip {
+  max-width: 14rem;
+}
+
+/* Blokace = červený rámeček kolem, levý proužek patří Epicu. */
+.card-task.card-blocked {
+  border: 2px solid var(--danger);
+}
+
+.card-task.card-epic {
+  border-left: 4px solid var(--epic);
+}
+
+.tree-row.tree-row-epic {
+  border-left: 4px solid var(--epic);
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { buildColumns } from '../lib/board'
 import type { CreatedItem } from '../lib/create'
 import { KIND_LABEL } from '../lib/detail'
+import { assignEpicColors, epicColorOf, type EpicColor } from '../lib/epic-color'
 import {
   buildHierarchy,
   loadHierarchyItems,
@@ -13,6 +14,7 @@ import {
 } from '../lib/hierarchy'
 import type { Project } from '../lib/projects'
 import { useHub } from './hub-context'
+import { EpicChip } from './EpicChip'
 import { QuickCapture } from './QuickCapture'
 import { navigate, routeHref } from './route'
 
@@ -68,6 +70,10 @@ export function Board({ project, parent }: BoardProps) {
   const hierarchy = useMemo(
     () => (load.status === 'loaded' ? buildHierarchy(load.items) : null),
     [load],
+  )
+  const colors = useMemo(
+    () => (hierarchy ? assignEpicColors(hierarchy) : new Map<string, EpicColor>()),
+    [hierarchy],
   )
   const filterNode = parent ? hierarchy?.byId.get(parent) : undefined
   const filtered = hierarchy && parent ? tasksUnder(hierarchy, parent) : null
@@ -162,7 +168,13 @@ export function Board({ project, parent }: BoardProps) {
               )}
               <ul class="cards">
                 {column.tasks.map((task) => (
-                  <Card key={task.id} task={task} hierarchy={hierarchy} slug={project.slug} />
+                  <Card
+                    key={task.id}
+                    task={task}
+                    hierarchy={hierarchy}
+                    colors={colors}
+                    slug={project.slug}
+                  />
                 ))}
               </ul>
             </section>
@@ -206,16 +218,19 @@ function ParentFilter({ hierarchy, value, onChange }: ParentFilterProps) {
 interface CardProps {
   task: HierarchyItem
   hierarchy: Hierarchy
+  colors: Map<string, EpicColor>
   slug: string
 }
 
-function Card({ task, hierarchy, slug }: CardProps) {
+function Card({ task, hierarchy, colors, slug }: CardProps) {
   const blocked = task.blocked !== ''
   const node = hierarchy.byId.get(task.id)
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
   const issue = node?.item === task ? node.parentIssue : null
+  const epic = node?.item === task ? epicColorOf(hierarchy, colors, task.id) : null
+  const classes = ['card-task', blocked && 'card-blocked', epic && `card-epic epic-${epic.color}`]
   return (
-    <li class={`card-task${blocked ? ' card-blocked' : ''}`} data-id={task.id}>
+    <li class={classes.filter(Boolean).join(' ')} data-id={task.id}>
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
         <div class="card-head">
           <code class="card-id">{task.id}</code>
@@ -223,7 +238,17 @@ function Card({ task, hierarchy, slug }: CardProps) {
         </div>
         <p class="card-title">{task.title}</p>
         {task.parent &&
-          (parent && !issue ? (
+          (parent && !issue && epic ? (
+            // Epic a přímý rodič v jednom řádku: [● Epic] · Story Název.
+            <p class="card-parent card-parent-line">
+              <EpicChip title={epic.epic.title} color={epic.color} />
+              {parent.item.kind === 'story' && (
+                <span>
+                  · <span class="card-parent-kind">Story</span> {parent.item.title}
+                </span>
+              )}
+            </p>
+          ) : parent && !issue ? (
             <p class="card-parent">
               <span class="card-parent-kind">{KIND_LABEL[parent.item.kind]}</span>{' '}
               {parent.item.title}
