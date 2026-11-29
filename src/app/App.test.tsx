@@ -232,6 +232,104 @@ describe('App – nástěnka', () => {
   })
 })
 
+describe('App – přesun karty z nabídky', () => {
+  const READY = '\n# T\n\n## Popis\nText.\n\n## Acceptance Criteria\n- [ ] Bod\n\n## Log\n- x\n'
+  const make = (): HubFiles => ({
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/tasks/hub-aaaaa.md': `---\nid: hub-aaaaa\ntitle: Rozpracované\nstatus: in-progress\nassignee: agent:claude-code\nclaimed-at: 2026-11-29T10:00:00Z\n---${READY}`,
+    'projects/hub-app/tasks/hub-bbbbb.md': `---\nid: hub-bbbbb\ntitle: Čeká\nstatus: todo\nassignee:\n---${READY}`,
+    'projects/hub-app/tasks/hub-ccccc.md': `---\nid: hub-ccccc\ntitle: Odevzdané\nstatus: review\nassignee: agent:claude-code\npr: https://github.com/x/y/pull/1\n---${READY}`,
+    'projects/hub-app/tasks/hub-ddddd.md': `---\nid: hub-ddddd\ntitle: Nápad\nstatus: refinement\n---\n# T\n\n## Log\n- x\n`,
+  })
+
+  async function open(files: HubFiles, writes: WriteCall[]) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    localStorage.setItem(PROJECT_KEY, 'hub-app')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    await screen.findByRole('list', { name: 'Nástěnka' })
+  }
+  const column = (name: string) => screen.getByRole('listitem', { name })
+  const menu = (id: string) => screen.getByLabelText(`Přesunout kartu ${id} do`)
+  const move = (id: string, to: string) => fireEvent.change(menu(id), { target: { value: to } })
+
+  it('nabídne jen přechody povolené workflow', async () => {
+    await open(make(), [])
+    const options = (id: string) =>
+      [...menu(id).querySelectorAll('option')].map((o) => o.getAttribute('value'))
+    expect(options('hub-bbbbb')).toEqual(['', 'in-progress', 'cancelled'])
+    // Task s PR jde z review do testing, ne rovnou do done.
+    expect(options('hub-ccccc')).toEqual(['', 'testing', 'in-progress', 'cancelled'])
+  })
+
+  it('přesune kartu hned a zapíše jeden commit se stavem a Logem', async () => {
+    const files = make()
+    const writes: WriteCall[] = []
+    await open(files, writes)
+    move('hub-bbbbb', 'in-progress')
+    expect(column('In Progress').textContent).toContain('Čeká')
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-bbbbb: in-progress')
+    expect(files['projects/hub-app/tasks/hub-bbbbb.md']).toContain('status: in-progress')
+    expect(files['projects/hub-app/tasks/hub-bbbbb.md']).toContain('me: in-progress')
+  })
+
+  it('uvolnění Claimu smaže assignee a claimed-at', async () => {
+    const files = make()
+    const writes: WriteCall[] = []
+    await open(files, writes)
+    move('hub-aaaaa', 'todo')
+    await waitFor(() => expect(writes).toHaveLength(1))
+    const text = files['projects/hub-app/tasks/hub-aaaaa.md']!
+    expect(text).toContain('status: todo')
+    expect(text).not.toMatch(/assignee: agent/)
+    expect(text).not.toMatch(/claimed-at: 2026/)
+    expect(column('ToDo').textContent).toContain('Rozpracované')
+  })
+
+  it('zrušení vyžádá poznámku a bez ní nic nezapíše', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    move('hub-bbbbb', 'cancelled')
+    const dialog = await screen.findByRole('form', { name: 'Přesun karty' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /Přesunout do Cancelled/ }))
+    expect(dialog.textContent).toContain('důvod zrušení')
+    expect(writes).toHaveLength(0)
+    fireEvent.input(within(dialog).getByLabelText('Poznámka do Logu'), {
+      target: { value: 'Už nepotřeba' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /Přesunout do Cancelled/ }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.content).toContain('me: cancelled: Už nepotřeba')
+  })
+
+  it('posun nepřipravené položky do ToDo upozorní a jde potvrdit', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    move('hub-ddddd', 'todo')
+    const dialog = await screen.findByRole('form', { name: 'Přesun karty' })
+    expect(dialog.textContent).toContain('nemá vyplněné')
+    expect(writes).toHaveLength(0)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Přesto přesunout do ToDo' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-ddddd: todo')
+  })
+
+  it('když položku mezitím změnil někdo jiný, vrátí kartu a nic nepřepíše', async () => {
+    const files = make()
+    const writes: WriteCall[] = []
+    await open(files, writes)
+    files['projects/hub-app/tasks/hub-bbbbb.md'] = files[
+      'projects/hub-app/tasks/hub-bbbbb.md'
+    ]!.replace('status: todo', 'status: in-progress\nassignee: agent:claude-code')
+    move('hub-bbbbb', 'in-progress')
+    const alert = await screen.findByText(/Stav se mezitím změnil/)
+    expect(alert).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Načíst znovu' })).toBeTruthy()
+    expect(writes).toHaveLength(0)
+    expect(column('ToDo').textContent).toContain('Čeká')
+  })
+})
+
 describe('App – zaseklé Claimy', () => {
   const HOUR = 60 * 60 * 1000
   const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString()

@@ -1532,3 +1532,38 @@ a.button {
   gap: 6px;
   min-width: 0;
 }
+
+/* Přesun karty z nabídky */
+
+.card-move {
+  display: block;
+  padding: 0 12px 10px;
+}
+
+.card-move select {
+  width: 100%;
+  min-height: 36px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.card-move select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card-task.card-moving {
+  opacity: 0.6;
+}
+
+.move-dialog {
+  margin: 8px 0;
+}
+
+.move-dialog p {
+  margin: 0 0 8px;
+}
