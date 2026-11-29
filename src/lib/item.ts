@@ -155,6 +155,48 @@ export function appendLog(text: string, entry: string): string {
   return joinLines({ ...doc, trailingNewline: doc.trailingNewline || isLast })
 }
 
+/**
+ * Nastaví nadpis `# ...` pod hlavičkou. Mění jen ten řádek; když nadpis chybí,
+ * vloží ho hned za hlavičku.
+ */
+export function setHeading(text: string, heading: string): string {
+  assertSingleLine(heading, 'Nadpis')
+  const value = heading.trim()
+  if (!value) throw new ItemFormatError('Nadpis je prázdný')
+  const doc = splitLines(text)
+  const header = findHeader(doc.lines)
+  const bodyStart = header ? header.end + 1 : 0
+  let inFence = false
+  for (let i = bodyStart; i < doc.lines.length; i++) {
+    const line = doc.lines[i]!
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence
+    if (inFence) continue
+    if (line.startsWith('## ')) break
+    if (line.startsWith('# ')) {
+      doc.lines[i] = `# ${value}`
+      return joinLines(doc)
+    }
+  }
+  doc.lines.splice(bodyStart, 0, `# ${value}`)
+  return joinLines({ ...doc, trailingNewline: doc.trailingNewline || doc.lines.length === 1 })
+}
+
+/**
+ * Odstraní komentáře za hodnotami v hlavičce (`status: refinement   # refinement | todo`).
+ * Šablony je mají jako nápovědu, položky v hubu ne.
+ */
+export function stripFieldComments(text: string): string {
+  const doc = splitLines(text)
+  const header = findHeader(doc.lines)
+  if (!header) return text
+  for (let i = header.start + 1; i < header.end; i++) {
+    const field = parseFieldLine(doc.lines[i]!)
+    if (!field?.comment) continue
+    doc.lines[i] = `${field.key}:${field.rawValue ? ' ' + field.rawValue : ''}`
+  }
+  return joinLines(doc)
+}
+
 function replaceFieldValue(text: string, key: string, formatted: string): string {
   const doc = splitLines(text)
   const header = findHeader(doc.lines)

@@ -5,6 +5,9 @@ import { parseItem } from '../lib/item'
 import { App } from './App'
 import { PROJECT_KEY, STORAGE_KEY } from './session'
 import { REPO, fakeClients, fakeSha, type HubFiles, type WriteCall } from './test-utils'
+import templateTask from '../lib/__fixtures__/template-task.md?raw'
+import templateStory from '../lib/__fixtures__/template-story.md?raw'
+import templateEpic from '../lib/__fixtures__/template-epic.md?raw'
 
 const STORED = { token: 'github_pat_ulozeny', owner: 'SuperEddie17', repo: 'task-manager' }
 
@@ -515,5 +518,125 @@ blocked: ${blocked}
     await screen.findByRole('region', { name: 'Akce' })
     expect(screen.queryByRole('group', { name: 'Změnit stav' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Připsat do Logu' })).toBeTruthy()
+  })
+})
+
+describe('App – nová položka', () => {
+  const PROJECT = '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n# Hub App\n'
+  const parent = (id: string, title: string, status = 'todo') =>
+    `---\nid: ${id}\ntitle: ${title}\nstatus: ${status}\n---\n# ${title}\n\n## Log\n`
+
+  function start(extra: HubFiles = {}) {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': PROJECT,
+      'templates/task.md': templateTask,
+      'templates/story.md': templateStory,
+      'templates/epic.md': templateEpic,
+      'projects/hub-app/epics/hub-eeeee.md': parent('hub-eeeee', 'Správa backlogu'),
+      'projects/hub-app/stories/hub-sssss.md': parent('hub-sssss', 'Zakládání položek'),
+      'projects/hub-app/stories/hub-ss222.md': parent('hub-ss222', 'Hotová story', 'done'),
+      ...extra,
+    }
+    const writes: WriteCall[] = []
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    return { files, writes }
+  }
+
+  async function openForm() {
+    fireEvent.click(await screen.findByRole('link', { name: 'Nová položka' }))
+    await screen.findByRole('heading', { name: 'Nová položka' })
+    await waitFor(() =>
+      expect((screen.getByLabelText(/Rodič/) as HTMLSelectElement).disabled).toBe(false),
+    )
+  }
+
+  const parentOptions = () =>
+    [...(screen.getByLabelText(/Rodič/) as HTMLSelectElement).options].map((o) => o.value)
+
+  it('z nástěnky otevře formulář s vlastní URL', async () => {
+    start()
+    await openForm()
+    expect(location.hash).toBe('#/p/hub-app/new')
+    expect((screen.getByLabelText('Task') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Priorita') as HTMLSelectElement).value).toBe('medium')
+  })
+
+  it('rodiče nabízí podle typu: Task pod Story/Epic, Story pod Epic, Epic bez rodiče', async () => {
+    start()
+    await openForm()
+    expect(parentOptions()).toEqual(['', 'hub-eeeee', 'hub-sssss'])
+    fireEvent.click(screen.getByLabelText('Story'))
+    await waitFor(() => expect(parentOptions()).toEqual(['', 'hub-eeeee']))
+    fireEvent.click(screen.getByLabelText('Epic'))
+    await waitFor(() => expect(screen.queryByLabelText(/Rodič/)).toBeNull())
+  })
+
+  it('změna typu zahodí rodiče, který už nejde', async () => {
+    const { writes } = start()
+    await openForm()
+    fireEvent.change(screen.getByLabelText(/Rodič/), { target: { value: 'hub-sssss' } })
+    fireEvent.click(screen.getByLabelText('Story'))
+    await waitFor(() => expect(parentOptions()).toEqual(['', 'hub-eeeee']))
+    expect((screen.getByLabelText(/Rodič/) as HTMLSelectElement).value).toBe('')
+    fireEvent.input(screen.getByLabelText('Název'), { target: { value: 'Story' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Založit Story' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(parseItem(writes[0]!.content).fields.parent).toBe('')
+  })
+
+  it('založí Task jedním commitem a otevře jeho detail', async () => {
+    const { files, writes } = start()
+    await openForm()
+    fireEvent.input(screen.getByLabelText('Název'), { target: { value: 'Export do CSV' } })
+    fireEvent.change(screen.getByLabelText('Priorita'), { target: { value: 'high' } })
+    fireEvent.change(screen.getByLabelText(/Rodič/), { target: { value: 'hub-sssss' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Založit Task' }))
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    const write = writes[0]!
+    const id = parseItem(write.content).fields.id!
+    expect(id).toMatch(/^hub-[abcdefghjkmnpqrstuvwxyz23456789]{5}$/)
+    expect(write).toMatchObject({
+      path: `projects/hub-app/tasks/${id}.md`,
+      sha: null,
+      message: `${id}: založeno`,
+    })
+    expect(parseItem(files[write.path]!).fields).toMatchObject({
+      title: 'Export do CSV',
+      status: 'refinement',
+      priority: 'high',
+      parent: 'hub-sssss',
+    })
+    await screen.findByRole('heading', { name: 'Export do CSV' })
+    expect(location.hash).toBe(`#/p/hub-app/item/${id}`)
+    expect(screen.getByText(/me: Založeno\./)).toBeTruthy()
+  })
+
+  it('bez názvu nic nezapíše', async () => {
+    const { writes } = start()
+    await openForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Založit Task' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Napiš název')
+    expect(writes).toEqual([])
+  })
+
+  it('chyba zápisu formulář nevymaže', async () => {
+    const { files, writes } = start()
+    delete files['templates/task.md']
+    await openForm()
+    fireEvent.input(screen.getByLabelText('Název'), { target: { value: 'Nápad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Založit Task' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('chybí šablona')
+    expect((screen.getByLabelText('Název') as HTMLInputElement).value).toBe('Nápad')
+    expect(writes).toEqual([])
+  })
+
+  it('projekt bez klíče založení nenabídne', async () => {
+    start({ 'projects/hub-app/PROJECT.md': '---\ntitle: Hub App\nstatus: active\n---\n' })
+    fireEvent.click(await screen.findByRole('link', { name: 'Nová položka' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('key')
+    expect(screen.queryByRole('button', { name: /Založit/ })).toBeNull()
   })
 })
