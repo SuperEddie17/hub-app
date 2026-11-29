@@ -489,6 +489,79 @@ describe('App – hierarchie projektu', () => {
   })
 })
 
+describe('App – Roadmapa', () => {
+  const ROADMAP = `# Roadmap: Hub App
+
+## Teď
+- Správa backlogu (epic hub-2mp4y).
+
+<script>window.hacked = true</script>
+`
+  const EPIC = `---
+id: hub-eeeee
+title: Hierarchie
+status: todo
+---
+# Hierarchie
+
+## Popis
+Druhá fáze.
+
+## Roadmap
+1. Strom.
+2. Přehled.
+
+## Log
+- 2026-11-29 me: založeno
+`
+  const BASE: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': EPIC,
+  }
+
+  function start(hash: string, files: HubFiles) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, files).createClient} />)
+  }
+
+  it('z nástěnky přepne na Roadmapu s vlastní URL a vykreslí markdown bez skriptů', async () => {
+    start('#/p/hub-app', { ...BASE, 'projects/hub-app/ROADMAP.md': ROADMAP })
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const tabs = screen.getByRole('navigation', { name: 'Pohled na projekt' })
+    location.hash = within(tabs).getByRole('link', { name: 'Roadmapa' }).getAttribute('href')!
+    const body = await screen.findByRole('article', { name: 'Roadmapa' })
+    expect(location.hash).toBe('#/p/hub-app/roadmap')
+    expect(within(body).getByRole('heading', { name: 'Teď', level: 2 })).toBeTruthy()
+    expect(body.textContent).toContain('Správa backlogu')
+    expect(body.querySelector('script')).toBeNull()
+    expect(
+      within(screen.getByRole('navigation', { name: 'Pohled na projekt' }))
+        .getByRole('link', { name: 'Roadmapa' })
+        .getAttribute('aria-current'),
+    ).toBe('page')
+  })
+
+  it('projekt bez ROADMAP.md ukáže srozumitelnou zprávu', async () => {
+    start('#/p/hub-app/roadmap', BASE)
+    expect(await screen.findByText(/Projekt zatím nemá Roadmapu/)).toBeTruthy()
+    expect(screen.queryByRole('article', { name: 'Roadmapa' })).toBeNull()
+  })
+
+  it('detail Epicu má Roadmap nahoře a zvýrazněnou', async () => {
+    start('#/p/hub-app/item/hub-eeeee', BASE)
+    const roadmap = await screen.findByRole('region', { name: 'Roadmap' })
+    expect(roadmap.className).toContain('detail-section-highlight')
+    expect(roadmap.textContent).toContain('Strom.')
+    const order = [...document.querySelectorAll('.detail-section')].map(
+      (el) => el.querySelector('h3')!.textContent,
+    )
+    expect(order).toEqual(['Roadmap', 'Děti', 'Popis', 'Log'])
+    expect(screen.getByRole('button', { name: 'Upravit Roadmap' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Popis' }).className).not.toContain('highlight')
+  })
+})
+
 describe('App – detail položky', () => {
   const TASK = `---
 id: hub-aaaaa

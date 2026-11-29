@@ -6,6 +6,7 @@ import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
 import { NewItem } from './NewItem'
 import { ProjectPicker } from './ProjectPicker'
+import { Roadmap } from './Roadmap'
 import { navigate, routeHref, useRoute } from './route'
 import { loadSelectedProject, saveSelectedProject } from './session'
 
@@ -105,7 +106,7 @@ export function Workspace() {
     return <NewItem key={project.slug} project={project} />
   }
 
-  const view = route.name === 'hierarchy' ? 'hierarchy' : 'board'
+  const view = route.name
   return (
     <section>
       <nav class="subbar" aria-label="Navigace">
@@ -137,10 +138,17 @@ export function Workspace() {
         >
           Hierarchie
         </a>
+        <a
+          class="view-tab"
+          href={routeHref({ name: 'roadmap', slug: project.slug })}
+          aria-current={view === 'roadmap' ? 'page' : undefined}
+        >
+          Roadmapa
+        </a>
       </nav>
-      {route.name === 'hierarchy' ? (
-        <Hierarchy key={project.slug} project={project} />
-      ) : (
+      {route.name === 'hierarchy' && <Hierarchy key={project.slug} project={project} />}
+      {route.name === 'roadmap' && <Roadmap key={project.slug} project={project} />}
+      {route.name === 'board' && (
         <Board key={project.slug} project={project} parent={route.parent} />
       )}
     </section>

@@ -1227,3 +1227,27 @@ a.button {
 .tree-node[data-status='cancelled'] > .tree-row .tree-title {
   text-decoration: line-through;
 }
+
+/* Roadmapa projektu a zvýrazněná Roadmap Epicu */
+
+.roadmap-body {
+  max-width: 72ch;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.roadmap-empty {
+  padding: 12px 0;
+}
+
+.detail-section-highlight {
+  padding: 8px 12px 4px;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--surface);
+}
