@@ -52,8 +52,19 @@ export function toPriority(value: string | undefined): Priority {
 }
 
 /** Načte všechny Tasky projektu z `projects/<slug>/tasks/*.md`. */
-export async function loadTasks(client: GitHubClient, slug: string): Promise<TaskCard[]> {
-  const dir = `${PROJECTS_DIR}/${slug}/tasks`
+export function loadTasks(client: GitHubClient, slug: string): Promise<TaskCard[]> {
+  return loadCards(client, `${PROJECTS_DIR}/${slug}/tasks`, toTaskCard)
+}
+
+/**
+ * Načte všechny `.md` soubory ze složky položek. Soubory se čtou paralelně,
+ * chybějící složka znamená prázdný seznam.
+ */
+export async function loadCards<T>(
+  client: GitHubClient,
+  dir: string,
+  toCard: (content: string, path: string, fallbackId: string) => T,
+): Promise<T[]> {
   let entries
   try {
     entries = await client.listDir(dir)
@@ -65,7 +76,7 @@ export async function loadTasks(client: GitHubClient, slug: string): Promise<Tas
   return Promise.all(
     files.map(async (file) => {
       const { content } = await client.readFile(file.path)
-      return toTaskCard(content, file.path, file.name.replace(/\.md$/, ''))
+      return toCard(content, file.path, file.name.replace(/\.md$/, ''))
     }),
   )
 }
