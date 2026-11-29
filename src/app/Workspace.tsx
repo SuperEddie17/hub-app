@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'preact/hooks'
 import { loadProjects, type Project } from '../lib/projects'
+import { Board } from './Board'
 import { useHub } from './hub-context'
 import { ProjectPicker } from './ProjectPicker'
 import { loadSelectedProject, saveSelectedProject } from './session'
@@ -85,7 +86,7 @@ export function Workspace() {
         </button>
         <h2 class="section-title">{project.title}</h2>
       </nav>
-      <p class="muted">Nástěnka projektu přijde v dalším tasku.</p>
+      <Board key={project.slug} project={project} />
     </section>
   )
 }
