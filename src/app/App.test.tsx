@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { GitHubError } from '../lib/github'
+import { parseItem } from '../lib/item'
 import { App } from './App'
 import { PROJECT_KEY, STORAGE_KEY } from './session'
 import { REPO, fakeClients, fakeSha, type HubFiles, type WriteCall } from './test-utils'
@@ -359,12 +360,14 @@ created: 2026-11-29
   }
 
   async function panel() {
-    return screen.findByRole('region', { name: 'Změnit stav' })
+    return screen.findByRole('region', { name: 'Akce' })
   }
 
   it('nabídne jen povolené přechody', async () => {
     start()
-    const buttons = [...(await panel()).querySelectorAll('button')].map((b) => b.textContent)
+    await panel()
+    const group = screen.getByRole('group', { name: 'Změnit stav' })
+    const buttons = [...group.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toEqual(['→ Testing', 'Rework → In Progress', 'Zrušit'])
   })
 
@@ -423,5 +426,94 @@ created: 2026-11-29
     expect(writes[0]!.sha).toBe(fakeSha(external))
     expect(files[PATH]).toContain('Ještě jedna oprava.\n- ')
     expect(files[PATH]).toMatch(/me: testing: Moje\n$/)
+  })
+})
+
+describe('App – Log a blokace', () => {
+  const PATH = 'projects/hub-app/tasks/hub-aaaaa.md'
+  const task = (blocked: string, status = 'in-progress') => `---
+id: hub-aaaaa
+title: Přihlášení
+status: ${status}
+assignee: agent:claude-code
+blocked: ${blocked}
+---
+# Přihlášení
+
+## Log
+- 2026-11-29 agent:claude-code: Plán zapsán.
+`
+
+  function start(content: string) {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+      [PATH]: content,
+    }
+    const writes: WriteCall[] = []
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app/item/hub-aaaaa')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    return { files, writes }
+  }
+
+  const note = (value: string) =>
+    fireEvent.input(screen.getByLabelText('Poznámka do Logu'), { target: { value } })
+
+  it('připíše záznam na konec Logu jedním commitem', async () => {
+    const before = task('')
+    const { files, writes } = start(before)
+    await screen.findByRole('region', { name: 'Akce' })
+    note('Prosím i dark mode.')
+    fireEvent.click(screen.getByRole('button', { name: 'Připsat do Logu' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-aaaaa: zápis do Logu')
+    expect(files[PATH]).toMatch(
+      new RegExp(
+        `^${before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}- \\d{4}-\\d{2}-\\d{2} me: Prosím i dark mode\\.\\n$`,
+      ),
+    )
+    expect(await screen.findByText(/me: Prosím i dark mode/)).toBeTruthy()
+  })
+
+  it('prázdný záznam nezapíše', async () => {
+    const { writes } = start(task(''))
+    await screen.findByRole('region', { name: 'Akce' })
+    fireEvent.click(screen.getByRole('button', { name: 'Připsat do Logu' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Logu')
+    expect(writes).toEqual([])
+  })
+
+  it('zablokuje s důvodem a jedním klikem odblokuje', async () => {
+    const { files, writes } = start(task(''))
+    await screen.findByRole('region', { name: 'Akce' })
+    note('Chybí přístup k CI')
+    fireEvent.click(screen.getByRole('button', { name: 'Zablokovat' }))
+    await screen.findByRole('button', { name: 'Odblokovat' })
+    expect(parseItem(files[PATH]!).fields.blocked).toBe('Chybí přístup k CI')
+    expect(
+      screen.getByText('Chybí přístup k CI', { selector: '.detail-blocked *, .detail-blocked' }),
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Odblokovat' }))
+    await screen.findByRole('button', { name: 'Zablokovat' })
+    expect(parseItem(files[PATH]!).fields.blocked).toBe('')
+    expect(writes.map((w) => w.message)).toEqual(['hub-aaaaa: blocked', 'hub-aaaaa: odblokováno'])
+    expect(files[PATH]).toMatch(/me: blocked: Chybí přístup k CI\n- [\d-]+ me: odblokováno\n$/)
+  })
+
+  it('čekání na schválení plánu nabídne „Schválit plán“', async () => {
+    const { files, writes } = start(task('čeká na schválení Implementation Planu'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Schválit plán' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-aaaaa: plán schválen')
+    expect(parseItem(files[PATH]!).fields.blocked).toBe('')
+    expect(files[PATH]).toMatch(/me: Implementation Plan schválen\n$/)
+  })
+
+  it('u hotové položky jde psát do Logu, i když nemá další stav', async () => {
+    start(task('', 'done'))
+    await screen.findByRole('region', { name: 'Akce' })
+    expect(screen.queryByRole('group', { name: 'Změnit stav' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Připsat do Logu' })).toBeTruthy()
   })
 })
