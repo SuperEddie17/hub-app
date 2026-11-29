@@ -1,17 +1,33 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { buildColumns, loadTasks, toTaskCard, type TaskCard } from '../lib/board'
+import { buildColumns } from '../lib/board'
 import type { CreatedItem } from '../lib/create'
+import { KIND_LABEL } from '../lib/detail'
+import {
+  buildHierarchy,
+  loadHierarchyItems,
+  parentOptions,
+  tasksUnder,
+  toHierarchyItem,
+  type Hierarchy,
+  type HierarchyItem,
+} from '../lib/hierarchy'
 import type { Project } from '../lib/projects'
 import { useHub } from './hub-context'
 import { QuickCapture } from './QuickCapture'
-import { routeHref } from './route'
+import { navigate, routeHref } from './route'
 
 type Load =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'loaded'; tasks: TaskCard[] }
+  | { status: 'loaded'; items: HierarchyItem[] }
 
-export function Board({ project }: { project: Project }) {
+export interface BoardProps {
+  project: Project
+  /** ID Epicu nebo Story z URL; nástěnka pak ukáže jen Tasky pod ním. */
+  parent?: string
+}
+
+export function Board({ project, parent }: BoardProps) {
   const { client } = useHub()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [showCancelled, setShowCancelled] = useState(false)
@@ -20,8 +36,9 @@ export function Board({ project }: { project: Project }) {
   useEffect(() => {
     let cancelled = false
     setLoad((current) => (current.status === 'loaded' ? current : { status: 'loading' }))
-    loadTasks(client, project.slug).then(
-      (tasks) => !cancelled && setLoad({ status: 'loaded', tasks }),
+    // Epicy a Story jsou potřeba pro rodiče na kartách a pro filtr.
+    loadHierarchyItems(client, project.slug).then(
+      (items) => !cancelled && setLoad({ status: 'loaded', items }),
       (error: unknown) =>
         !cancelled &&
         setLoad({
@@ -40,22 +57,40 @@ export function Board({ project }: { project: Project }) {
       current.status === 'loaded'
         ? {
             status: 'loaded',
-            tasks: [
-              ...current.tasks.filter((t) => t.id !== created.id),
-              toTaskCard(created.content, created.path, created.id),
+            items: [
+              ...current.items.filter((i) => i.id !== created.id),
+              toHierarchyItem('task', created.content, created.path, created.id),
             ],
           }
         : current,
     )
 
-  const columns = useMemo(
-    () => (load.status === 'loaded' ? buildColumns(load.tasks, { showCancelled }) : []),
-    [load, showCancelled],
+  const hierarchy = useMemo(
+    () => (load.status === 'loaded' ? buildHierarchy(load.items) : null),
+    [load],
   )
+  const filterNode = parent ? hierarchy?.byId.get(parent) : undefined
+  const filtered = hierarchy && parent ? tasksUnder(hierarchy, parent) : null
+  const unknownFilter = hierarchy !== null && parent !== undefined && filtered === null
+
+  const columns = useMemo(() => {
+    if (!hierarchy) return []
+    const tasks = filtered ?? (unknownFilter ? [] : allTasks(hierarchy))
+    return buildColumns(tasks, { showCancelled })
+  }, [hierarchy, filtered, unknownFilter, showCancelled])
+
+  const setFilter = (id: string) =>
+    navigate({ name: 'board', slug: project.slug, ...(id ? { parent: id } : {}) })
+  const clearHref = routeHref({ name: 'board', slug: project.slug })
+  const captureParent =
+    filterNode && !unknownFilter ? { id: filterNode.item.id, kind: filterNode.item.kind } : null
 
   return (
     <div class="board-wrap">
       <div class="board-toolbar">
+        {hierarchy && (
+          <ParentFilter hierarchy={hierarchy} value={parent ?? ''} onChange={setFilter} />
+        )}
         <label class="check">
           <input
             type="checkbox"
@@ -74,6 +109,29 @@ export function Board({ project }: { project: Project }) {
         </button>
       </div>
 
+      {filterNode && !unknownFilter && (
+        <p class="board-filter">
+          <span>
+            Jen {KIND_LABEL[filterNode.item.kind]}{' '}
+            <a href={routeHref({ name: 'item', slug: project.slug, id: filterNode.item.id })}>
+              {filterNode.item.title}
+            </a>
+          </span>
+          <a class="button button-small" href={clearHref}>
+            Zrušit filtr
+          </a>
+        </p>
+      )}
+
+      {unknownFilter && (
+        <div class="alert alert-warning board-filter" role="alert">
+          <span>Filtr {parent}: Epic ani Story s tímto ID v projektu není.</span>
+          <a class="button button-small" href={clearHref}>
+            Zrušit filtr
+          </a>
+        </div>
+      )}
+
       {load.status === 'loading' && <p class="muted">Načítám tasky…</p>}
 
       {load.status === 'error' && (
@@ -85,7 +143,7 @@ export function Board({ project }: { project: Project }) {
         </div>
       )}
 
-      {load.status === 'loaded' && (
+      {hierarchy && (
         <div class="board" role="list" aria-label="Nástěnka">
           {columns.map((column) => (
             <section
@@ -100,11 +158,11 @@ export function Board({ project }: { project: Project }) {
                 <span class="column-count">{column.tasks.length}</span>
               </h3>
               {column.status === 'refinement' && project.key && (
-                <QuickCapture project={project} onCreated={addCreated} />
+                <QuickCapture project={project} parent={captureParent} onCreated={addCreated} />
               )}
               <ul class="cards">
                 {column.tasks.map((task) => (
-                  <Card key={task.id} task={task} slug={project.slug} />
+                  <Card key={task.id} task={task} hierarchy={hierarchy} slug={project.slug} />
                 ))}
               </ul>
             </section>
@@ -115,8 +173,47 @@ export function Board({ project }: { project: Project }) {
   )
 }
 
-function Card({ task, slug }: { task: TaskCard; slug: string }) {
+function allTasks(hierarchy: Hierarchy): HierarchyItem[] {
+  return [...hierarchy.byId.values()].map((n) => n.item).filter((i) => i.kind === 'task')
+}
+
+interface ParentFilterProps {
+  hierarchy: Hierarchy
+  value: string
+  onChange: (id: string) => void
+}
+
+/** Výběr Epicu nebo Story; Story Epicu jsou odsazené pod ním. */
+function ParentFilter({ hierarchy, value, onChange }: ParentFilterProps) {
+  const options = parentOptions(hierarchy)
+  if (!options.length) return null
+  const known = options.some((o) => o.id === value)
+  return (
+    <label class="board-filter-select">
+      <span class="visually-hidden">Filtr podle Epicu nebo Story</span>
+      <select value={known ? value : ''} onChange={(e) => onChange(e.currentTarget.value)}>
+        <option value="">Všechny Epicy a Story</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {`${o.depth ? '   └ ' : ''}${KIND_LABEL[o.kind]}: ${o.title}`}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+interface CardProps {
+  task: HierarchyItem
+  hierarchy: Hierarchy
+  slug: string
+}
+
+function Card({ task, hierarchy, slug }: CardProps) {
   const blocked = task.blocked !== ''
+  const node = hierarchy.byId.get(task.id)
+  const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
+  const issue = node?.item === task ? node.parentIssue : null
   return (
     <li class={`card-task${blocked ? ' card-blocked' : ''}`} data-id={task.id}>
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
@@ -125,6 +222,17 @@ function Card({ task, slug }: { task: TaskCard; slug: string }) {
           <span class={`priority priority-${task.priority}`}>{task.priority}</span>
         </div>
         <p class="card-title">{task.title}</p>
+        {task.parent &&
+          (parent && !issue ? (
+            <p class="card-parent">
+              <span class="card-parent-kind">{KIND_LABEL[parent.item.kind]}</span>{' '}
+              {parent.item.title}
+            </p>
+          ) : (
+            <p class="card-parent card-parent-invalid" title={issue?.message}>
+              Neplatný rodič: {task.parent}
+            </p>
+          ))}
         {task.assignee && <p class="card-assignee">{task.assignee}</p>}
         {blocked && (
           <p class="card-blocked-reason">
