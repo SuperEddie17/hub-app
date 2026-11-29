@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ItemKind } from './detail'
+import { GitHubError, type GitHubClient } from './github'
+import {
+  buildHierarchy,
+  descendantTasks,
+  epicOf,
+  loadHierarchy,
+  loadHierarchyItems,
+  type HierarchyItem,
+  type TreeNode,
+} from './hierarchy'
+import { fakeHubClient } from '../app/test-utils'
+
+function item(kind: ItemKind, id: string, over: Partial<HierarchyItem> = {}): HierarchyItem {
+  return {
+    kind,
+    id,
+    title: id,
+    status: 'todo',
+    priority: 'medium',
+    assignee: '',
+    blocked: '',
+    created: '2026-11-29',
+    path: `${id}.md`,
+    parent: '',
+    ...over,
+  }
+}
+
+function file(id: string, fields: string): string {
+  return `---\nid: ${id}\ntitle: Položka ${id}\n${fields}\n---\n# Položka ${id}\n`
+}
+
+/** Strom jako vnořená pole ID pro čitelné porovnání. */
+function shape(nodes: TreeNode[]): unknown[] {
+  return nodes.map((n) => (n.children.length ? [n.item.id, shape(n.children)] : n.item.id))
+}
+
+describe('buildHierarchy', () => {
+  it('sestaví Epic → Story → Task a položky bez rodiče dá na nejvyšší úroveň', () => {
+    const h = buildHierarchy([
+      item('task', 't-story', { parent: 's1' }),
+      item('task', 't-epic', { parent: 'e1' }),
+      item('task', 't-free'),
+      item('story', 's1', { parent: 'e1' }),
+      item('story', 's-free'),
+      item('epic', 'e1'),
+    ])
+    expect(shape(h.roots)).toEqual([['e1', [['s1', ['t-story']], 't-epic']], 's-free', 't-free'])
+    expect(h.byId.size).toBe(6)
+    expect([...h.byId.values()].every((n) => n.parentIssue === null)).toBe(true)
+  })
+
+  it('řadí podle priority a data založení, Story před Tasky', () => {
+    const h = buildHierarchy([
+      item('task', 't-low', { parent: 'e', priority: 'low' }),
+      item('task', 't-high', { parent: 'e', priority: 'high' }),
+      item('story', 's-new', { parent: 'e', created: '2026-12-01' }),
+      item('story', 's-old', { parent: 'e', created: '2026-11-01' }),
+      item('epic', 'e'),
+    ])
+    expect(shape(h.roots)).toEqual([['e', ['s-old', 's-new', 't-high', 't-low']]])
+  })
+
+  it('neplatný parent položku neztratí a označí ji', () => {
+    const h = buildHierarchy([
+      item('epic', 'e1'),
+      item('epic', 'e2', { parent: 'e1' }),
+      item('story', 's1', { parent: 'e1' }),
+      item('story', 's2', { parent: 's1' }),
+      item('story', 's3', { parent: 's3' }),
+      item('task', 't1', { parent: 'hub-zzzzz' }),
+      item('task', 't2', { parent: 't1' }),
+      item('story', 's4', { parent: 't1' }),
+    ])
+    expect(shape(h.roots)).toEqual([['e1', ['s1']], 'e2', 's2', 's3', 's4', 't1', 't2'])
+    const issue = (id: string) => h.byId.get(id)!.parentIssue
+    expect(issue('t1')).toEqual({
+      parent: 'hub-zzzzz',
+      reason: 'not-found',
+      message: 'Rodič hub-zzzzz v projektu neexistuje.',
+    })
+    expect(issue('e2')).toMatchObject({
+      reason: 'wrong-kind',
+      message: 'Epic nemá mít rodiče (e1).',
+    })
+    expect(issue('s2')).toMatchObject({
+      reason: 'wrong-kind',
+      message: 'Story nesmí být pod Story (s1).',
+    })
+    expect(issue('s3')).toMatchObject({ reason: 'wrong-kind' })
+    expect(issue('t2')).toMatchObject({
+      reason: 'wrong-kind',
+      message: 'Task nesmí být pod Task (t1).',
+    })
+    expect(issue('s4')).toMatchObject({ reason: 'wrong-kind' })
+    expect(issue('s1')).toBeNull()
+  })
+
+  it('počítá postup bez zrušených dětí', () => {
+    const h = buildHierarchy([
+      item('epic', 'e'),
+      item('story', 's', { parent: 'e', status: 'done' }),
+      item('story', 's-x', { parent: 'e', status: 'cancelled' }),
+      item('task', 't1', { parent: 's', status: 'done' }),
+      item('task', 't2', { parent: 's', status: 'done' }),
+      item('task', 't3', { parent: 's', status: 'cancelled' }),
+      item('task', 't4', { parent: 'e', status: 'in-progress' }),
+      item('task', 't5', { parent: 's-x', status: 'done' }),
+    ])
+    const node = (id: string) => h.byId.get(id)!
+    expect(node('s').progress).toEqual({ done: 2, total: 2 })
+    expect(node('e').progress).toEqual({ done: 1, total: 2 })
+    // Tasky pod zrušenou Story se do postupu Epicu počítají podle svého stavu.
+    expect(node('e').taskProgress).toEqual({ done: 3, total: 4 })
+    expect(node('t1').progress).toBeNull()
+    expect(node('t1').taskProgress).toBeNull()
+  })
+
+  it('prázdný Epic má postup 0 / 0', () => {
+    const h = buildHierarchy([item('epic', 'e')])
+    expect(h.byId.get('e')!.progress).toEqual({ done: 0, total: 0 })
+  })
+
+  it('duplicitní ID nechá obě položky ve stromu', () => {
+    const h = buildHierarchy([item('task', 'x'), item('story', 'x')])
+    expect(h.roots.map((n) => n.item.kind)).toEqual(['story', 'task'])
+    expect(h.byId.get('x')!.item.kind).toBe('story')
+  })
+})
+
+describe('descendantTasks a epicOf', () => {
+  const h = buildHierarchy([
+    item('epic', 'e'),
+    item('story', 's', { parent: 'e' }),
+    item('story', 's-free'),
+    item('task', 't-s', { parent: 's' }),
+    item('task', 't-e', { parent: 'e' }),
+    item('task', 't-free'),
+    item('task', 't-free-story', { parent: 's-free' }),
+    item('task', 't-bad', { parent: 'nikde' }),
+  ])
+
+  it('najde všechny Tasky pod Epicem', () => {
+    expect(descendantTasks(h.byId.get('e')!).map((t) => t.id)).toEqual(['t-s', 't-e'])
+  })
+
+  it('dohledá Epic přímo i přes Story', () => {
+    expect(epicOf(h, 't-s')?.id).toBe('e')
+    expect(epicOf(h, 't-e')?.id).toBe('e')
+    expect(epicOf(h, 's')?.id).toBe('e')
+    expect(epicOf(h, 'e')?.id).toBe('e')
+  })
+
+  it('bez Epicu vrátí null', () => {
+    expect(epicOf(h, 't-free')).toBeNull()
+    expect(epicOf(h, 't-free-story')).toBeNull()
+    expect(epicOf(h, 't-bad')).toBeNull()
+    expect(epicOf(h, 'neexistuje')).toBeNull()
+  })
+})
+
+describe('loadHierarchyItems', () => {
+  it('načte Epicy, Story a Tasky projektu s typem a rodičem', async () => {
+    const client = fakeHubClient({
+      'projects/hub-app/epics/hub-eeeee.md': file('hub-eeeee', 'status: todo'),
+      'projects/hub-app/stories/hub-sssss.md': file('hub-sssss', 'parent: hub-eeeee'),
+      'projects/hub-app/tasks/hub-ttttt.md': file('hub-ttttt', 'parent: hub-sssss\nstatus: done'),
+      'projects/hub-app/tasks/README.txt': 'x',
+      'projects/me/tasks/me-aaaaa.md': file('me-aaaaa', ''),
+    })
+    const items = await loadHierarchyItems(client, 'hub-app')
+    expect(items.map((i) => [i.kind, i.id, i.parent, i.status])).toEqual([
+      ['epic', 'hub-eeeee', '', 'todo'],
+      ['story', 'hub-sssss', 'hub-eeeee', 'refinement'],
+      ['task', 'hub-ttttt', 'hub-sssss', 'done'],
+    ])
+    const h = await loadHierarchy(client, 'hub-app')
+    expect(shape(h.roots)).toEqual([['hub-eeeee', [['hub-sssss', ['hub-ttttt']]]]])
+  })
+
+  it('chybějící složka znamená prázdný seznam', async () => {
+    const client = fakeHubClient({
+      'projects/hub-app/tasks/hub-ttttt.md': file('hub-ttttt', ''),
+    })
+    const items = await loadHierarchyItems(client, 'hub-app')
+    expect(items.map((i) => i.id)).toEqual(['hub-ttttt'])
+  })
+
+  it('složky načítá paralelně', async () => {
+    const pending: string[] = []
+    const resolvers: (() => void)[] = []
+    const client = {
+      listDir: (path: string) => {
+        pending.push(path)
+        return new Promise((_, reject) =>
+          resolvers.push(() => reject(new GitHubError('not-found', 404))),
+        )
+      },
+    } as unknown as GitHubClient
+    const result = loadHierarchyItems(client, 'hub-app')
+    await vi.waitFor(() => expect(pending).toHaveLength(3))
+    expect(pending.sort()).toEqual([
+      'projects/hub-app/epics',
+      'projects/hub-app/stories',
+      'projects/hub-app/tasks',
+    ])
+    resolvers.forEach((r) => r())
+    expect(await result).toEqual([])
+  })
+
+  it('jiné chyby propustí', async () => {
+    const client = {
+      listDir: async () => {
+        throw new GitHubError('network')
+      },
+    } as unknown as GitHubClient
+    await expect(loadHierarchyItems(client, 'x')).rejects.toMatchObject({ kind: 'network' })
+  })
+})
