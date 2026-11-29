@@ -232,6 +232,68 @@ describe('App – nástěnka', () => {
   })
 })
 
+describe('App – zaseklé Claimy', () => {
+  const HOUR = 60 * 60 * 1000
+  const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString()
+  const task = (id: string, status: string, assignee: string) =>
+    `---\nid: ${id}\ntitle: Task ${id}\nstatus: ${status}\npriority: medium\nassignee: ${assignee}\nblocked:\n---\n# Task ${id}\n`
+  const path = (id: string) => `projects/hub-app/tasks/${id}.md`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    [path('hub-stale')]: task('hub-stale', 'in-progress', 'agent:claude-code'),
+    [path('hub-fresh')]: task('hub-fresh', 'in-progress', 'agent:claude-code'),
+    [path('hub-owner')]: task('hub-owner', 'in-progress', 'me'),
+    [path('hub-revie')]: task('hub-revie', 'review', 'agent:claude-code'),
+  }
+  const DATES = {
+    [path('hub-stale')]: ago(26.5),
+    [path('hub-fresh')]: ago(2),
+    [path('hub-owner')]: ago(80),
+    [path('hub-revie')]: ago(80),
+  }
+
+  function start(hash = '') {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    localStorage.setItem(PROJECT_KEY, 'hub-app')
+    if (hash) history.replaceState(null, '', hash)
+    render(<App createClient={fakeClients(REPO, { ...FILES }, [], { ...DATES }).createClient} />)
+  }
+
+  const card = (id: string) => document.querySelector(`[data-id="${id}"]`)!
+
+  it('na nástěnce označí jen zaseklý Claim agenta i s dobou nečinnosti', async () => {
+    start()
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    await waitFor(() => expect(card('hub-stale').className).toContain('card-stale'))
+    expect(card('hub-stale').textContent).toContain('Zaseklý Claim · bez aktivity 26 h')
+    for (const id of ['hub-fresh', 'hub-owner', 'hub-revie']) {
+      expect(card(id).className).not.toContain('card-stale')
+      expect(card(id).textContent).not.toContain('Zaseklý Claim')
+    }
+  })
+
+  it('v detailu ukáže varování s dobou nečinnosti', async () => {
+    start('/#/p/hub-app/item/hub-stale')
+    const warning = await screen.findByText(/Zaseklý Claim:/)
+    expect(warning.closest('p')!.textContent).toContain('agent:claude-code bez aktivity 26 h')
+    expect(screen.getByRole('button', { name: 'Uvolnit Claim → ToDo' })).toBeTruthy()
+  })
+
+  it.each(['hub-fresh', 'hub-owner'])('v detailu %s nic neukáže', async (id) => {
+    start(`/#/p/hub-app/item/${id}`)
+    await screen.findByRole('region', { name: 'Akce' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.queryByText(/Zaseklý Claim/)).toBeNull()
+  })
+
+  it('po uvolnění Claimu varování zmizí', async () => {
+    start('/#/p/hub-app/item/hub-stale')
+    await screen.findByText(/Zaseklý Claim:/)
+    fireEvent.click(screen.getByRole('button', { name: 'Uvolnit Claim → ToDo' }))
+    await waitFor(() => expect(screen.queryByText(/Zaseklý Claim/)).toBeNull())
+  })
+})
+
 describe('App – Epicy a Story na nástěnce a v detailu', () => {
   const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
   const FILES: HubFiles = {

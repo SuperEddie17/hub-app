@@ -14,6 +14,8 @@ import { ItemChildren } from './ItemChildren'
 import { EpicChip } from './EpicChip'
 import { useHierarchy, type HierarchyLoad } from './use-hierarchy'
 import { assignEpicColors, epicColorOf } from '../lib/epic-color'
+import { claimIdle, formatIdle } from '../lib/stale-claim'
+import { useClaimActivity } from './use-claim-activity'
 
 type Load =
   | { status: 'loading' }
@@ -73,6 +75,32 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
         <ItemView item={load.item} slug={project.slug} onSaved={replace} onReload={reload} />
       )}
     </article>
+  )
+}
+
+/** Varování u Claimu Agenta bez aktivity déle než 24 h (UC-26). */
+function StaleClaim({ item }: { item: LoadedItem }) {
+  const { fields } = item.parsed
+  const task = useMemo(
+    () => [
+      {
+        id: item.id,
+        status: fields.status ?? '',
+        assignee: fields.assignee ?? '',
+        path: item.path,
+      },
+    ],
+    [item.id, item.path, fields.status, fields.assignee],
+  )
+  // Po každém uložení (nové `sha`) se aktivita zjistí znovu.
+  const last = useClaimActivity(task, item.sha).get(item.id)
+  const idle = claimIdle(last, new Date())
+  if (idle === null || !last) return null
+  return (
+    <p class="alert alert-warning detail-stale" role="status">
+      <strong>Zaseklý Claim:</strong> {fields.assignee} bez aktivity {formatIdle(idle)} (poslední
+      změna {last.toLocaleString('cs-CZ')}). Claim uvolníš v Akcích tlačítkem Uvolnit Claim → ToDo.
+    </p>
   )
 }
 
@@ -138,6 +166,8 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
         </p>
         <h2 class="detail-title">{title}</h2>
       </header>
+
+      {item.kind === 'task' && <StaleClaim item={item} />}
 
       {blocked && (
         <p class="alert alert-error detail-blocked">
