@@ -6,6 +6,7 @@ export type Route =
   | { name: 'board'; slug: string; parent?: string }
   | { name: 'hierarchy'; slug: string }
   | { name: 'roadmap'; slug: string }
+  | { name: 'epics'; slug: string }
   | { name: 'item'; slug: string; id: string }
   | { name: 'new'; slug: string }
 
@@ -40,6 +41,9 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'p' && parts[2] === 'roadmap' && parts.length === 3) {
     return { name: 'roadmap', slug: parts[1]! }
   }
+  if (parts[0] === 'p' && parts[2] === 'epics' && parts.length === 3) {
+    return { name: 'epics', slug: parts[1]! }
+  }
   if (parts[0] === 'p' && parts[2] === 'new' && parts.length === 3) {
     return { name: 'new', slug: parts[1]! }
   }
@@ -59,6 +63,8 @@ export function routeHref(route: Route): string {
     }
     case 'hierarchy':
       return `#/p/${encodeURIComponent(route.slug)}/hierarchy`
+    case 'epics':
+      return `#/p/${encodeURIComponent(route.slug)}/epics`
     case 'roadmap':
       return `#/p/${encodeURIComponent(route.slug)}/roadmap`
     case 'item':

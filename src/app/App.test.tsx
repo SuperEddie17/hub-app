@@ -646,6 +646,104 @@ describe('App – barva Epicu', () => {
   })
 })
 
+describe('App – přehled Epiců', () => {
+  const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': fm(
+      'hub-eeeee',
+      'title: Hierarchie\nstatus: in-progress\npriority: high\ncolor: teal\ncreated: 2026-11-01',
+    ),
+    'projects/hub-app/epics/hub-edone.md': fm(
+      'hub-edone',
+      'title: Starý\nstatus: done\ncreated: 2026-10-01',
+    ),
+    'projects/hub-app/epics/hub-ecanc.md': fm(
+      'hub-ecanc',
+      'title: Zahozený\nstatus: cancelled\ncreated: 2026-10-02',
+    ),
+    'projects/hub-app/stories/hub-sssss.md': fm(
+      'hub-sssss',
+      'title: Procházení\nstatus: todo\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0001.md': fm(
+      'hub-t0001',
+      'title: A\nstatus: done\nparent: hub-sssss',
+    ),
+    'projects/hub-app/tasks/hub-t0002.md': fm(
+      'hub-t0002',
+      'title: B\nstatus: todo\nparent: hub-sssss',
+    ),
+    'projects/hub-app/tasks/hub-t0003.md': fm(
+      'hub-t0003',
+      'title: C\nstatus: cancelled\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0004.md': fm(
+      'hub-t0004',
+      'title: D\nstatus: review\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/tasks/hub-t0005.md': fm('hub-t0005', 'title: Volný\nstatus: todo'),
+  }
+
+  function start(hash: string) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+  }
+  const epicCard = (id: string) => document.querySelector(`.epic-card[data-id="${id}"]`)
+
+  it('z nástěnky přepne na Epicy s vlastní URL', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const tabs = screen.getByRole('navigation', { name: 'Pohled na projekt' })
+    expect([...tabs.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'Nástěnka',
+      'Epicy',
+      'Hierarchie',
+      'Roadmapa',
+    ])
+    location.hash = within(tabs).getByRole('link', { name: 'Epicy' }).getAttribute('href')!
+    await screen.findByRole('list', { name: 'Epicy' })
+    expect(location.hash).toBe('#/p/hub-app/epics')
+  })
+
+  it('Epic ukazuje barvu, název, stav, prioritu, postup bez cancelled a počty', async () => {
+    start('#/p/hub-app/epics')
+    await screen.findByRole('list', { name: 'Epicy' })
+    const card = epicCard('hub-eeeee')!
+    expect(card.className).toContain('epic-teal')
+    expect(card.querySelector('.epic-chip-name')!.textContent).toBe('Hierarchie')
+    expect(card.textContent).toContain('In Progress')
+    expect(card.querySelector('.priority')!.textContent).toBe('high')
+    expect(card.textContent).toContain('1/3 tasků hotovo')
+    const counts = [...card.querySelectorAll('.epic-card-counts li')].map((li) => li.textContent)
+    expect(counts).toEqual(['ToDo 1', 'Waiting for Review 1', 'Done 1', 'Cancelled 1'])
+    const links = [...card.querySelectorAll('a')].map((a) => a.getAttribute('href'))
+    expect(links).toEqual(['#/p/hub-app/item/hub-eeeee', '#/p/hub-app?parent=hub-eeeee'])
+  })
+
+  it('Tasky bez Epicu jsou v souhrnu Bez Epicu', async () => {
+    start('#/p/hub-app/epics')
+    await screen.findByRole('list', { name: 'Epicy' })
+    const none = document.querySelector('.epic-card-none')!
+    expect(none.textContent).toContain('Bez Epicu')
+    expect(none.textContent).toContain('0/1 tasků hotovo')
+  })
+
+  it('zrušené jsou výchozí skryté, hotové jdou skrýt', async () => {
+    start('#/p/hub-app/epics')
+    await screen.findByRole('list', { name: 'Epicy' })
+    expect(epicCard('hub-ecanc')).toBeNull()
+    expect(epicCard('hub-edone')).not.toBeNull()
+    expect(screen.getByText('Skryté Epicy: 1')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Skrýt hotové'))
+    expect(epicCard('hub-edone')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Skrýt zrušené'))
+    expect(epicCard('hub-ecanc')).not.toBeNull()
+    expect(screen.getByText('Skryté Epicy: 1')).toBeTruthy()
+  })
+})
+
 describe('App – detail položky', () => {
   const TASK = `---
 id: hub-aaaaa
