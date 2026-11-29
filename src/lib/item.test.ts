@@ -6,7 +6,9 @@ import {
   parseItem,
   parseList,
   setField,
+  setHeading,
   setList,
+  stripFieldComments,
 } from './item'
 import templateTask from './__fixtures__/template-task.md?raw'
 import templateEpic from './__fixtures__/template-epic.md?raw'
@@ -250,5 +252,47 @@ describe('appendLog', () => {
   it('odmítne prázdný a víceřádkový záznam', () => {
     expect(() => appendLog(taskWithPlan, '  ')).toThrow(ItemFormatError)
     expect(() => appendLog(taskWithPlan, 'a\nb')).toThrow(ItemFormatError)
+  })
+})
+
+describe('setHeading', () => {
+  it('změní jen řádek nadpisu', () => {
+    const next = setHeading(story, 'Nový název')
+    const before = story.split('\n')
+    const after = next.split('\n')
+    expect(after).toHaveLength(before.length)
+    const changed = after.filter((line, i) => line !== before[i])
+    expect(changed).toEqual(['# Nový název'])
+    expect(parseItem(next).heading).toBe('Nový název')
+  })
+
+  it('nadpis v kódu ani v sekci nepovažuje za nadpis položky', () => {
+    const text = '---\nid: x\n---\n## Popis\n# Ne tenhle\n'
+    expect(setHeading(text, 'Ano')).toBe('---\nid: x\n---\n# Ano\n## Popis\n# Ne tenhle\n')
+  })
+
+  it('chybějící nadpis vloží za hlavičku', () => {
+    expect(setHeading('---\nid: x\n---\n', 'Ano')).toBe('---\nid: x\n---\n# Ano\n')
+  })
+
+  it('odmítne prázdný a víceřádkový nadpis', () => {
+    expect(() => setHeading(story, ' ')).toThrow(ItemFormatError)
+    expect(() => setHeading(story, 'a\nb')).toThrow(ItemFormatError)
+  })
+})
+
+describe('stripFieldComments', () => {
+  it('odstraní komentáře za hodnotami v hlavičce šablony, nic jiného', () => {
+    const next = stripFieldComments(templateTask)
+    expect(next).toContain('\nstatus: refinement\n')
+    expect(next).toContain('\nparent:\n')
+    expect(next).toContain('\nplan-approval: false\n')
+    expect(next.split('---')[1]).not.toContain('#')
+    expect(next.slice(next.indexOf('# <'))).toBe(templateTask.slice(templateTask.indexOf('# <')))
+  })
+
+  it('# uvnitř uvozovek nechá', () => {
+    const text = '---\ntitle: "A # B"   # komentář\n---\n'
+    expect(stripFieldComments(text)).toBe('---\ntitle: "A # B"\n---\n')
   })
 })

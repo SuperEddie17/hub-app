@@ -3,6 +3,7 @@ import { loadProjects, type Project } from '../lib/projects'
 import { Board } from './Board'
 import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
+import { NewItem } from './NewItem'
 import { ProjectPicker } from './ProjectPicker'
 import { navigate, routeHref, useRoute } from './route'
 import { loadSelectedProject, saveSelectedProject } from './session'
@@ -99,6 +100,10 @@ export function Workspace() {
     return <ItemDetail key={route.id} project={project} id={route.id} />
   }
 
+  if (route.name === 'new') {
+    return <NewItem key={project.slug} project={project} />
+  }
+
   return (
     <section>
       <nav class="subbar" aria-label="Navigace">
@@ -106,6 +111,14 @@ export function Workspace() {
           ← Projekty
         </a>
         <h2 class="section-title">{project.title}</h2>
+        <span class="subbar-spacer" />
+        <a
+          class="button button-primary"
+          href={routeHref({ name: 'new', slug: project.slug })}
+          aria-label="Nová položka"
+        >
+          + Nová<span class="wide-only"> položka</span>
+        </a>
       </nav>
       <Board key={project.slug} project={project} />
     </section>
