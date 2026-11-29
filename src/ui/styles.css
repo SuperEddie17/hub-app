@@ -1567,3 +1567,45 @@ a.button {
 .move-dialog p {
   margin: 0 0 8px;
 }
+
+/* Tažení karet */
+
+.card-task {
+  -webkit-touch-callout: none;
+}
+
+.card-task.card-dragging {
+  position: relative;
+  z-index: 20;
+  pointer-events: none;
+  user-select: none;
+  cursor: grabbing;
+  opacity: 0.92;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.board-dragging {
+  scroll-snap-type: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.column {
+  transition:
+    opacity 0.12s,
+    outline-color 0.12s;
+}
+
+.column-drop-ok {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.column-drop-over {
+  outline-style: solid;
+  background: color-mix(in srgb, var(--accent) 12%, var(--column-bg));
+}
+
+.column-drop-dim {
+  opacity: 0.45;
+}

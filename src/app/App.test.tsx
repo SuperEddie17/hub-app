@@ -330,6 +330,134 @@ describe('App – přesun karty z nabídky', () => {
   })
 })
 
+describe('App – tažení karet', () => {
+  const BODY = '\n# T\n\n## Popis\nText.\n\n## Acceptance Criteria\n- [ ] Bod\n\n## Log\n- x\n'
+  const make = (): HubFiles => ({
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/tasks/hub-bbbbb.md': `---\nid: hub-bbbbb\ntitle: Čeká\nstatus: todo\nassignee:\n---${BODY}`,
+    'projects/hub-app/tasks/hub-ccccc.md': `---\nid: hub-ccccc\ntitle: Odevzdané\nstatus: review\nassignee: agent:claude-code\n---${BODY}`,
+  })
+  const original = document.elementFromPoint
+
+  async function open(files: HubFiles, writes: WriteCall[]) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    localStorage.setItem(PROJECT_KEY, 'hub-app')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    window.scrollBy = () => {}
+    // Sloupce podle vodorovné polohy: ToDo 100, In Progress 200, Done 400.
+    const at: Record<number, string> = { 100: 'ToDo', 200: 'In Progress', 400: 'Done' }
+    document.elementFromPoint = (x: number) =>
+      at[x] ? screen.getByRole('listitem', { name: at[x] }) : document.body
+  }
+  const column = (name: string) => screen.getByRole('listitem', { name })
+  const card = (id: string) => document.querySelector(`[data-id="${id}"]`) as HTMLElement
+  const pointer = (type: string, x: number, init: Record<string, unknown> = {}) =>
+    fireEvent(window, new MouseEvent(type, { clientX: x, clientY: 10, bubbles: true, ...init }))
+  const down = (id: string, x: number, pointerType = 'mouse') => {
+    const event = new MouseEvent('pointerdown', { clientX: x, clientY: 10, bubbles: true })
+    Object.assign(event, { pointerType })
+    fireEvent(card(id), event)
+  }
+  const moveTo = (x: number) => {
+    const event = new MouseEvent('pointermove', { clientX: x, clientY: 10, bubbles: true })
+    fireEvent(window, event)
+  }
+
+  afterEach(() => {
+    document.elementFromPoint = original
+  })
+
+  it('myší táhne kartu do povoleného sloupce, ostatní ztlumí a zapíše jeden commit', async () => {
+    const files = make()
+    const writes: WriteCall[] = []
+    await open(files, writes)
+    down('hub-bbbbb', 100)
+    moveTo(200)
+    await waitFor(() => expect(card('hub-bbbbb').className).toContain('card-dragging'))
+    expect(column('In Progress').className).toContain('column-drop-over')
+    expect(column('Done').className).toContain('column-drop-dim')
+    pointer('pointerup', 200)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-bbbbb: in-progress')
+    expect(column('In Progress').textContent).toContain('Čeká')
+    expect(card('hub-bbbbb').className).not.toContain('card-dragging')
+  })
+
+  it('puštění na nepovolený sloupec nic nezapíše a karta zůstane', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    down('hub-bbbbb', 100)
+    moveTo(400)
+    await waitFor(() => expect(card('hub-bbbbb').className).toContain('card-dragging'))
+    pointer('pointerup', 400)
+    await waitFor(() => expect(card('hub-bbbbb').className).not.toContain('card-dragging'))
+    expect(writes).toHaveLength(0)
+    expect(column('ToDo').textContent).toContain('Čeká')
+  })
+
+  it('malý pohyb myší tažení nespustí', async () => {
+    await open(make(), [])
+    down('hub-bbbbb', 100)
+    moveTo(102)
+    pointer('pointerup', 102)
+    expect(card('hub-bbbbb').className).not.toContain('card-dragging')
+  })
+
+  it('Esc tažení zruší bez zápisu', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    down('hub-bbbbb', 100)
+    moveTo(200)
+    await waitFor(() => expect(card('hub-bbbbb').className).toContain('card-dragging'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(card('hub-bbbbb').className).not.toContain('card-dragging'))
+    pointer('pointerup', 200)
+    expect(writes).toHaveLength(0)
+  })
+
+  it('klik po tažení neotevře detail, běžný klik ano', async () => {
+    await open(make(), [])
+    down('hub-bbbbb', 100)
+    moveTo(400)
+    pointer('pointerup', 400)
+    const link = card('hub-bbbbb').querySelector('a')!
+    expect(fireEvent.click(link)).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(fireEvent.click(link)).toBe(true)
+  })
+
+  it('puštění na sloupec s povinnou poznámkou vyžádá poznámku', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    down('hub-ccccc', 400)
+    moveTo(200)
+    await waitFor(() => expect(card('hub-ccccc').className).toContain('card-dragging'))
+    pointer('pointerup', 200)
+    const dialog = await screen.findByRole('form', { name: 'Přesun karty' })
+    expect(dialog.textContent).toContain('In Progress')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('dotykem táhne až po přidržení, dřívější posun je scroll', async () => {
+    const writes: WriteCall[] = []
+    await open(make(), writes)
+    down('hub-bbbbb', 100, 'touch')
+    moveTo(120)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(card('hub-bbbbb').className).not.toContain('card-dragging')
+    pointer('pointerup', 120)
+
+    down('hub-bbbbb', 100, 'touch')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await waitFor(() => expect(card('hub-bbbbb').className).toContain('card-dragging'))
+    moveTo(200)
+    pointer('pointerup', 200)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-bbbbb: in-progress')
+  })
+})
+
 describe('App – zaseklé Claimy', () => {
   const HOUR = 60 * 60 * 1000
   const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString()
