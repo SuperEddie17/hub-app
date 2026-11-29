@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'preact/hooks'
+
+/** Stránky aplikace. URL je v hashi, takže funguje na GitHub Pages bez serveru. */
+export type Route =
+  | { name: 'projects' }
+  | { name: 'board'; slug: string }
+  | { name: 'item'; slug: string; id: string }
+
+const SEGMENT = /^[A-Za-z0-9._-]+$/
+
+export function parseRoute(hash: string): Route {
+  const parts = hash
+    .replace(/^#\/?/, '')
+    .split('/')
+    .filter(Boolean)
+    .map((part) => {
+      try {
+        return decodeURIComponent(part)
+      } catch {
+        return ''
+      }
+    })
+  if (!parts.every((p) => SEGMENT.test(p))) return { name: 'projects' }
+  if (parts[0] === 'p' && parts.length === 2) return { name: 'board', slug: parts[1]! }
+  if (parts[0] === 'p' && parts[2] === 'item' && parts.length === 4) {
+    return { name: 'item', slug: parts[1]!, id: parts[3]! }
+  }
+  return { name: 'projects' }
+}
+
+export function routeHref(route: Route): string {
+  switch (route.name) {
+    case 'projects':
+      return '#/'
+    case 'board':
+      return `#/p/${encodeURIComponent(route.slug)}`
+    case 'item':
+      return `#/p/${encodeURIComponent(route.slug)}/item/${encodeURIComponent(route.id)}`
+  }
+}
+
+/** Přejde na stránku. `replace` nepřidá záznam do historie prohlížeče. */
+export function navigate(route: Route, options: { replace?: boolean } = {}): void {
+  const href = routeHref(route)
+  if (options.replace) {
+    history.replaceState(history.state, '', href)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  } else {
+    location.hash = href
+  }
+}
+
+/** Aktuální stránka; při změně hashe (i tlačítky zpět/vpřed) se překreslí. */
+export function useRoute(): { route: Route; isEmpty: boolean } {
+  const [hash, setHash] = useState(() => location.hash)
+  useEffect(() => {
+    const update = () => setHash(location.hash)
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  return { route: parseRoute(hash), isEmpty: hash === '' || hash === '#' }
+}

@@ -11,6 +11,7 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
   sessionStorage.clear()
+  history.replaceState(null, '', '/')
 })
 
 function fillAndSubmit(token: string, options: { remember?: boolean; repo?: string } = {}) {
@@ -138,24 +139,26 @@ describe('App – výběr projektu', () => {
   it('výběr projekt otevře a zapamatuje', async () => {
     loggedIn()
     fireEvent.click(await screen.findByRole('button', { name: /Hub App/ }))
-    expect(screen.getByRole('heading', { name: 'Hub App' })).toBeTruthy()
-    expect(localStorage.getItem(PROJECT_KEY)).toBe('hub-app')
+    expect(await screen.findByRole('heading', { name: 'Hub App' })).toBeTruthy()
+    expect(location.hash).toBe('#/p/hub-app')
+    await waitFor(() => expect(localStorage.getItem(PROJECT_KEY)).toBe('hub-app'))
   })
 
   it('po znovuotevření aplikace otevře naposledy vybraný projekt', async () => {
     localStorage.setItem(PROJECT_KEY, 'me')
     loggedIn()
     expect(await screen.findByRole('heading', { name: 'Osobní' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '← Projekty' }))
+    expect(location.hash).toBe('#/p/me')
+    fireEvent.click(screen.getByRole('link', { name: '← Projekty' }))
     expect(await screen.findByRole('list', { name: 'Projekty' })).toBeTruthy()
-    expect(localStorage.getItem(PROJECT_KEY)).toBeNull()
+    await waitFor(() => expect(localStorage.getItem(PROJECT_KEY)).toBeNull())
   })
 
   it('zapamatovaný projekt, který z hubu zmizel, zapomene', async () => {
     localStorage.setItem(PROJECT_KEY, 'smazany')
     loggedIn()
     expect(await screen.findByRole('list', { name: 'Projekty' })).toBeTruthy()
-    expect(localStorage.getItem(PROJECT_KEY)).toBeNull()
+    await waitFor(() => expect(localStorage.getItem(PROJECT_KEY)).toBeNull())
   })
 
   it('odhlášení zapomene i vybraný projekt', async () => {
@@ -219,5 +222,103 @@ describe('App – nástěnka', () => {
     await openBoard()
     fireEvent.click(screen.getByLabelText('Zobrazit zrušené'))
     expect(column('Cancelled').textContent).toContain('Zrušená věc')
+  })
+})
+
+describe('App – detail položky', () => {
+  const TASK = `---
+id: hub-aaaaa
+title: Přihlášení
+status: review
+priority: high
+parent: hub-sssss
+assignee: agent:claude-code
+repo:
+pr: https://github.com/SuperEddie17/hub-app/pull/4
+blocked: čeká na Ownera
+plan-approval: true
+claimed-at: 2026-11-29T13:21:00Z
+labels: [auth, ui]
+created: 2026-11-29
+---
+# Přihlášení
+
+## Popis
+Owner vloží **token**. <script>window.hacked = true</script>
+
+## Acceptance Criteria
+- [x] Neplatný token zobrazí chybu.
+
+## Implementation Plan
+
+## Log
+- 2026-11-29 agent:claude-code: Claim.
+`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/tasks/hub-aaaaa.md': TASK,
+    'projects/hub-app/stories/hub-sssss.md':
+      '---\nid: hub-sssss\ntitle: Přehled práce\nstatus: todo\n---\n# Přehled práce\n\n## Popis\nStory.\n',
+  }
+
+  function start(hash: string) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+  }
+
+  it('z karty na nástěnce otevře detail a jde se vrátit', async () => {
+    start('#/p/hub-app')
+    const link = await screen.findByRole('link', { name: /Přihlášení/ })
+    expect(link.getAttribute('href')).toBe('#/p/hub-app/item/hub-aaaaa')
+    location.hash = link.getAttribute('href')!
+    expect(await screen.findByRole('heading', { name: 'Přihlášení', level: 2 })).toBeTruthy()
+    location.hash = screen.getByRole('link', { name: '← Nástěnka' }).getAttribute('href')!
+    expect(await screen.findByRole('list', { name: 'Nástěnka' })).toBeTruthy()
+  })
+
+  it('detail jde otevřít přímo z URL a ukáže pole hlavičky', async () => {
+    start('#/p/hub-app/item/hub-aaaaa')
+    await screen.findByRole('heading', { name: 'Přihlášení', level: 2 })
+    const fields = document.querySelector('.fields')!.textContent!
+    expect(fields).toContain('Waiting for Review')
+    expect(fields).toContain('agent:claude-code')
+    expect(fields).toContain('authui')
+    expect(fields).not.toContain('Repo')
+    expect(screen.getByText('čeká na Ownera')).toBeTruthy()
+  })
+
+  it('PR je odkaz ven a parent vede na detail rodiče', async () => {
+    start('#/p/hub-app/item/hub-aaaaa')
+    const pr = await screen.findByRole('link', { name: 'SuperEddie17/hub-app/pull/4' })
+    expect(pr.getAttribute('href')).toBe('https://github.com/SuperEddie17/hub-app/pull/4')
+    expect(pr.getAttribute('target')).toBe('_blank')
+    const parent = screen.getByRole('link', { name: 'hub-sssss' })
+    location.hash = parent.getAttribute('href')!
+    expect(await screen.findByRole('heading', { name: 'Přehled práce', level: 2 })).toBeTruthy()
+    expect(screen.getByText('Story')).toBeTruthy()
+  })
+
+  it('vykreslí sekce jako markdown bez skriptů', async () => {
+    start('#/p/hub-app/item/hub-aaaaa')
+    await screen.findByRole('heading', { name: 'Popis', level: 3 })
+    expect(screen.getByText('token').tagName).toBe('STRONG')
+    expect(document.querySelector('.markdown script')).toBeNull()
+    expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined()
+    expect(
+      screen.getByRole('heading', { name: 'Implementation Plan' }).nextElementSibling!.textContent,
+    ).toBe('Prázdné.')
+  })
+
+  it('neexistující položka ukáže chybu', async () => {
+    start('#/p/hub-app/item/hub-zzzzz')
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'hub-zzzzz v projektu neexistuje',
+    )
+  })
+
+  it('neexistující projekt ukáže chybu s cestou zpět', async () => {
+    start('#/p/nic')
+    expect((await screen.findByRole('alert')).textContent).toContain('Projekt nic v hubu není')
   })
 })
