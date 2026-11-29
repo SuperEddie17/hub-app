@@ -10,6 +10,7 @@ export interface Session {
 }
 
 export const STORAGE_KEY = 'hub.session'
+export const PROJECT_KEY = 'hub.project'
 export const DEFAULT_HUB_REPO = 'SuperEddie17/task-manager'
 
 type StorageName = 'localStorage' | 'sessionStorage'
@@ -63,9 +64,29 @@ export function clearSession(): void {
   for (const name of ['localStorage', 'sessionStorage'] as const) {
     try {
       storage(name)?.removeItem(STORAGE_KEY)
+      storage(name)?.removeItem(PROJECT_KEY)
     } catch {
       // Nic k smazání.
     }
+  }
+}
+
+/** Naposledy vybraný projekt (slug), nebo `null`. */
+export function loadSelectedProject(): string | null {
+  try {
+    return storage('localStorage')?.getItem(PROJECT_KEY) || null
+  } catch {
+    return null
+  }
+}
+
+export function saveSelectedProject(slug: string | null): void {
+  try {
+    const store = storage('localStorage')
+    if (slug) store?.setItem(PROJECT_KEY, slug)
+    else store?.removeItem(PROJECT_KEY)
+  } catch {
+    // Výběr se pak jen nezapamatuje.
   }
 }
 

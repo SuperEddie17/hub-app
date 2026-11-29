@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { GitHubError } from '../lib/github'
 import { App } from './App'
-import { STORAGE_KEY } from './session'
-import { REPO, fakeClients } from './test-utils'
+import { PROJECT_KEY, STORAGE_KEY } from './session'
+import { REPO, fakeClients, type HubFiles } from './test-utils'
 
 const STORED = { token: 'github_pat_ulozeny', owner: 'SuperEddie17', repo: 'task-manager' }
 
@@ -112,5 +112,64 @@ describe('App – uložené přihlášení', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('Uložené přihlášení zůstalo')
     await waitFor(() => expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull())
+  })
+})
+
+describe('App – výběr projektu', () => {
+  function loggedIn(files?: HubFiles) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    render(<App createClient={fakeClients(REPO, files).createClient} />)
+  }
+
+  it('po přihlášení ukáže všechny projekty s názvem a stavem', async () => {
+    loggedIn()
+    const list = await screen.findByRole('list', { name: 'Projekty' })
+    const items = [...list.querySelectorAll('button')].map((b) => b.textContent)
+    expect(items).toEqual(['Hub Apphubaktivní', 'Osobnímeaktivní', 'Stará aplikaceoldarchivovaný'])
+  })
+
+  it('archivovaný projekt je vizuálně odlišený', async () => {
+    loggedIn()
+    const old = await screen.findByRole('button', { name: /Stará aplikace/ })
+    expect(old.className).toContain('project-archived')
+    expect(screen.getByRole('button', { name: /Hub App/ }).className).toContain('project-active')
+  })
+
+  it('výběr projekt otevře a zapamatuje', async () => {
+    loggedIn()
+    fireEvent.click(await screen.findByRole('button', { name: /Hub App/ }))
+    expect(screen.getByRole('heading', { name: 'Hub App' })).toBeTruthy()
+    expect(localStorage.getItem(PROJECT_KEY)).toBe('hub-app')
+  })
+
+  it('po znovuotevření aplikace otevře naposledy vybraný projekt', async () => {
+    localStorage.setItem(PROJECT_KEY, 'me')
+    loggedIn()
+    expect(await screen.findByRole('heading', { name: 'Osobní' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '← Projekty' }))
+    expect(await screen.findByRole('list', { name: 'Projekty' })).toBeTruthy()
+    expect(localStorage.getItem(PROJECT_KEY)).toBeNull()
+  })
+
+  it('zapamatovaný projekt, který z hubu zmizel, zapomene', async () => {
+    localStorage.setItem(PROJECT_KEY, 'smazany')
+    loggedIn()
+    expect(await screen.findByRole('list', { name: 'Projekty' })).toBeTruthy()
+    expect(localStorage.getItem(PROJECT_KEY)).toBeNull()
+  })
+
+  it('odhlášení zapomene i vybraný projekt', async () => {
+    localStorage.setItem(PROJECT_KEY, 'me')
+    loggedIn()
+    await screen.findByRole('heading', { name: 'Osobní' })
+    fireEvent.click(screen.getByRole('button', { name: 'Odhlásit' }))
+    expect(localStorage.getItem(PROJECT_KEY)).toBeNull()
+  })
+
+  it('chyba načítání nabídne opakování', async () => {
+    loggedIn({})
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Projekty se nepodařilo načíst')
+    expect(screen.getByRole('button', { name: 'Zkusit znovu' })).toBeTruthy()
   })
 })
