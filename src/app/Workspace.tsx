@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { loadProjects, type Project } from '../lib/projects'
 import { Board } from './Board'
+import { EpicOverview } from './EpicOverview'
 import { Hierarchy } from './Hierarchy'
 import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
@@ -133,6 +134,13 @@ export function Workspace() {
         </a>
         <a
           class="view-tab"
+          href={routeHref({ name: 'epics', slug: project.slug })}
+          aria-current={view === 'epics' ? 'page' : undefined}
+        >
+          Epicy
+        </a>
+        <a
+          class="view-tab"
           href={routeHref({ name: 'hierarchy', slug: project.slug })}
           aria-current={view === 'hierarchy' ? 'page' : undefined}
         >
@@ -147,6 +155,7 @@ export function Workspace() {
         </a>
       </nav>
       {route.name === 'hierarchy' && <Hierarchy key={project.slug} project={project} />}
+      {route.name === 'epics' && <EpicOverview key={project.slug} project={project} />}
       {route.name === 'roadmap' && <Roadmap key={project.slug} project={project} />}
       {route.name === 'board' && (
         <Board key={project.slug} project={project} parent={route.parent} />

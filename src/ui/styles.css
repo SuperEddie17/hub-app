@@ -1381,3 +1381,120 @@ a.button {
 .tree-row.tree-row-epic {
   border-left: 4px solid var(--epic);
 }
+
+/* Přehled Epiců */
+
+.epic-overview-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.epic-overview-hidden {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+
+.epic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.epic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.epic-card.card-epic {
+  border-left: 4px solid var(--epic);
+}
+
+.epic-card-none {
+  border-style: dashed;
+}
+
+.epic-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.epic-card-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.epic-card-title {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.epic-card-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.epic-card-title a:hover .epic-chip-name,
+.epic-card-title a:focus-visible .epic-chip-name {
+  text-decoration: underline;
+}
+
+.epic-card-title .epic-chip {
+  font-size: 0.95rem;
+}
+
+.epic-card-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.epic-card-progress .progress {
+  display: block;
+  flex: 1;
+  margin: 0;
+}
+
+.epic-card-progress .progress-text {
+  margin: 0;
+}
+
+.epic-card-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.epic-card-counts strong {
+  color: var(--text);
+}
+
+.epic-card .button-small {
+  align-self: flex-start;
+  margin: auto 0 0;
+}
+
+.epic-card[data-status='done'] .epic-chip-name,
+.epic-card[data-status='cancelled'] .epic-chip-name {
+  font-weight: 400;
+}
