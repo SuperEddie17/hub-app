@@ -322,3 +322,144 @@ body {
 .alert p {
   margin: 0 0 8px;
 }
+
+/* Nástěnka */
+
+.board-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.board {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 0 -16px;
+  padding: 0 16px 16px;
+  scroll-padding: 0 16px;
+}
+
+.column {
+  flex: 0 0 min(280px, 82vw);
+  scroll-snap-align: start;
+  background: var(--column-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.column-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 4px 10px;
+  font-size: 0.9rem;
+}
+
+.column-count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.card-task {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.card-task p {
+  margin: 0;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.card-id {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.card-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.card-assignee {
+  margin-top: 6px !important;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.card-blocked {
+  border-color: var(--danger);
+  border-left-width: 4px;
+}
+
+.card-blocked-reason {
+  margin-top: 8px !important;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--danger);
+  background: var(--danger-bg);
+  font-size: 0.85rem;
+}
+
+.priority {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.priority-high {
+  color: var(--danger);
+}
+
+.priority-medium {
+  color: var(--muted);
+}
+
+.priority-low {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+:root {
+  --column-bg: #f1f5f9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --column-bg: #172033;
+  }
+}
+
+@media (min-width: 900px) {
+  .board {
+    scroll-snap-type: none;
+  }
+
+  .column {
+    flex: 1 0 200px;
+  }
+}

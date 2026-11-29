@@ -173,3 +173,51 @@ describe('App – výběr projektu', () => {
     expect(screen.getByRole('button', { name: 'Zkusit znovu' })).toBeTruthy()
   })
 })
+
+describe('App – nástěnka', () => {
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/tasks/hub-aaaaa.md':
+      '---\nid: hub-aaaaa\ntitle: Přihlášení\nstatus: in-progress\npriority: high\nassignee: agent:claude-code\nblocked: čeká na schválení plánu\n---\n',
+    'projects/hub-app/tasks/hub-bbbbb.md':
+      '---\nid: hub-bbbbb\ntitle: Kanban\nstatus: todo\npriority: medium\nassignee:\nblocked:\n---\n',
+    'projects/hub-app/tasks/hub-ccccc.md':
+      '---\nid: hub-ccccc\ntitle: Zrušená věc\nstatus: cancelled\n---\n',
+  }
+
+  async function openBoard() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    localStorage.setItem(PROJECT_KEY, 'hub-app')
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+    return screen.findByRole('list', { name: 'Nástěnka' })
+  }
+
+  function column(name: string) {
+    return screen.getByRole('listitem', { name })
+  }
+
+  it('ukáže tasky ve sloupcích podle stavu', async () => {
+    await openBoard()
+    expect(column('In Progress').textContent).toContain('Přihlášení')
+    expect(column('ToDo').textContent).toContain('Kanban')
+    expect(screen.queryByRole('listitem', { name: 'Cancelled' })).toBeNull()
+  })
+
+  it('karta ukazuje title, prioritu, assignee a blokaci', async () => {
+    await openBoard()
+    const card = column('In Progress').querySelector('[data-id="hub-aaaaa"]')!
+    expect(card.className).toContain('card-blocked')
+    expect(card.textContent).toContain('hub-aaaaa')
+    expect(card.textContent).toContain('high')
+    expect(card.textContent).toContain('agent:claude-code')
+    expect(card.textContent).toContain('Blokováno: čeká na schválení plánu')
+    const other = column('ToDo').querySelector('[data-id="hub-bbbbb"]')!
+    expect(other.className).not.toContain('card-blocked')
+  })
+
+  it('filtr zobrazí zrušené', async () => {
+    await openBoard()
+    fireEvent.click(screen.getByLabelText('Zobrazit zrušené'))
+    expect(column('Cancelled').textContent).toContain('Zrušená věc')
+  })
+})
