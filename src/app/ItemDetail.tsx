@@ -6,6 +6,7 @@ import type { Project } from '../lib/projects'
 import { renderMarkdown } from '../ui/markdown'
 import { useHub } from './hub-context'
 import { routeHref } from './route'
+import { StatusPanel } from './StatusPanel'
 
 type Load =
   | { status: 'loading' }
@@ -36,6 +37,11 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
 
   const boardHref = routeHref({ name: 'board', slug: project.slug })
 
+  const replace = (item: LoadedItem) => setLoad({ status: 'loaded', item })
+  // Po konfliktu se načte nová verze bez přechodu do stavu načítání, aby panel
+  // se změnou stavu (a rozepsaná poznámka) zůstal.
+  const reload = async () => replace(await loadItem(client, project.slug, id))
+
   return (
     <article class="detail">
       <nav class="subbar" aria-label="Navigace">
@@ -56,12 +62,21 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
         </div>
       )}
 
-      {load.status === 'loaded' && <ItemView item={load.item} slug={project.slug} />}
+      {load.status === 'loaded' && (
+        <ItemView item={load.item} slug={project.slug} onSaved={replace} onReload={reload} />
+      )}
     </article>
   )
 }
 
-function ItemView({ item, slug }: { item: LoadedItem; slug: string }) {
+interface ItemViewProps {
+  item: LoadedItem
+  slug: string
+  onSaved: (item: LoadedItem) => void
+  onReload: () => Promise<void>
+}
+
+function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
   const { fields, heading, sections } = item.parsed
   const title = fields.title || heading || item.id
   const status = fields.status ?? ''
@@ -120,6 +135,8 @@ function ItemView({ item, slug }: { item: LoadedItem; slug: string }) {
         <Field label="Claimed">{fields['claimed-at']}</Field>
         <Field label="Založeno">{fields.created}</Field>
       </dl>
+
+      <StatusPanel item={item} onSaved={onSaved} onReload={onReload} />
 
       {sections.map((section) => (
         <section key={section.title} class="detail-section">

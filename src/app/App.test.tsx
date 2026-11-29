@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { GitHubError } from '../lib/github'
 import { App } from './App'
 import { PROJECT_KEY, STORAGE_KEY } from './session'
-import { REPO, fakeClients, type HubFiles } from './test-utils'
+import { REPO, fakeClients, fakeSha, type HubFiles, type WriteCall } from './test-utils'
 
 const STORED = { token: 'github_pat_ulozeny', owner: 'SuperEddie17', repo: 'task-manager' }
 
@@ -320,5 +320,108 @@ Owner vloží **token**. <script>window.hacked = true</script>
   it('neexistující projekt ukáže chybu s cestou zpět', async () => {
     start('#/p/nic')
     expect((await screen.findByRole('alert')).textContent).toContain('Projekt nic v hubu není')
+  })
+})
+
+describe('App – změna stavu', () => {
+  const TASK = `---
+id: hub-aaaaa
+title: Přihlášení
+status: review
+priority: high
+parent:
+assignee: agent:claude-code
+repo:
+pr: https://github.com/SuperEddie17/hub-app/pull/4
+blocked:
+plan-approval: true
+claimed-at: 2026-11-29T13:21:00Z
+labels: [auth]
+created: 2026-11-29
+---
+# Přihlášení
+
+## Log
+- 2026-11-29 agent:claude-code: Odevzdáno v PR.
+`
+  const PATH = 'projects/hub-app/tasks/hub-aaaaa.md'
+
+  function start() {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+      [PATH]: TASK,
+    }
+    const writes: WriteCall[] = []
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app/item/hub-aaaaa')
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    return { files, writes }
+  }
+
+  async function panel() {
+    return screen.findByRole('region', { name: 'Změnit stav' })
+  }
+
+  it('nabídne jen povolené přechody', async () => {
+    start()
+    const buttons = [...(await panel()).querySelectorAll('button')].map((b) => b.textContent)
+    expect(buttons).toEqual(['→ Testing', 'Rework → In Progress', 'Zrušit'])
+  })
+
+  it('posune stav jedním commitem a překreslí detail', async () => {
+    const { files, writes } = start()
+    await panel()
+    fireEvent.input(screen.getByLabelText('Poznámka do Logu'), {
+      target: { value: 'Zmergováno.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toMatchObject({
+      path: PATH,
+      sha: fakeSha(TASK),
+      message: 'hub-aaaaa: testing',
+    })
+    expect(files[PATH]).toContain('status: testing\n')
+    expect(files[PATH]).toMatch(/- \d{4}-\d{2}-\d{2} me: testing: Zmergováno\.\n$/)
+    await waitFor(() => expect(document.querySelector('.fields')!.textContent).toContain('Testing'))
+    expect((screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value).toBe('')
+    // Další přechod už vychází z nové verze souboru.
+    fireEvent.click(screen.getByRole('button', { name: '→ Done' }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]!.sha).toBe(fakeSha(writes[0]!.content))
+  })
+
+  it('rework bez poznámky nic nezapíše', async () => {
+    const { writes } = start()
+    await panel()
+    fireEvent.click(screen.getByRole('button', { name: 'Rework → In Progress' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('co je potřeba změnit')
+    expect(writes).toEqual([])
+  })
+
+  it('při konfliktu nic nepřepíše, nabídne načtení a poznámka zůstane', async () => {
+    const { files, writes } = start()
+    await panel()
+    // Někdo jiný mezitím soubor změnil (třeba agent připsal do Logu).
+    const external = TASK + '- 2026-11-30 agent:claude-code: Ještě jedna oprava.\n'
+    files[PATH] = external
+    fireEvent.input(screen.getByLabelText('Poznámka do Logu'), { target: { value: 'Moje' } })
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('nic jsem nepřepsal')
+    expect(files[PATH]).toBe(external)
+    expect(writes).toEqual([])
+    expect((screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value).toBe('Moje')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByText(/Ještě jedna oprava/)).toBeTruthy()
+    expect((screen.getByLabelText('Poznámka do Logu') as HTMLTextAreaElement).value).toBe('Moje')
+
+    fireEvent.click(screen.getByRole('button', { name: '→ Testing' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(external))
+    expect(files[PATH]).toContain('Ještě jedna oprava.\n- ')
+    expect(files[PATH]).toMatch(/me: testing: Moje\n$/)
   })
 })

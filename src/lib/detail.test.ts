@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GitHubError, type GitHubClient } from './github'
 import { ItemNotFoundError, loadItem } from './detail'
-import { fakeHubClient } from '../app/test-utils'
+import { fakeHubClient, fakeSha } from '../app/test-utils'
 
 const FILES = {
   'projects/hub-app/tasks/hub-aaaaa.md': '---\nid: hub-aaaaa\nstatus: todo\n---\n# A\n',
@@ -16,7 +16,7 @@ describe('loadItem', () => {
     ['hub-ccccc', 'epic', 'projects/hub-app/epics/hub-ccccc.md'],
   ])('najde %s jako %s', async (id, kind, path) => {
     const item = await loadItem(fakeHubClient(FILES), 'hub-app', id)
-    expect(item).toMatchObject({ id, kind, path, sha: `sha-${path}` })
+    expect(item).toMatchObject({ id, kind, path, sha: fakeSha(FILES[path as keyof typeof FILES]) })
     expect(item.content).toBe(FILES[path as keyof typeof FILES])
     expect(item.parsed.fields.id).toBe(id)
   })
