@@ -21,6 +21,7 @@ import type { Project } from '../lib/projects'
 import { claimIdle, formatIdle } from '../lib/stale-claim'
 import { useHub } from './hub-context'
 import { MoveDialog, type MoveDialogState } from './MoveDialog'
+import { useCardDrag, type DragState } from './use-card-drag'
 import { useClaimActivity } from './use-claim-activity'
 import { EpicChip } from './EpicChip'
 import { QuickCapture } from './QuickCapture'
@@ -154,6 +155,14 @@ export function Board({ project, parent }: BoardProps) {
     }
     await performMove(item, transition)
   }
+
+  const { drag, cardProps } = useCardDrag<HierarchyItem>({
+    targetsOf: (item) => moveTargets(item).map((t) => t.to),
+    onDrop: (item, to) => {
+      const transition = moveTargets(item).find((t) => t.to === to)
+      if (transition) void startMove(item, transition)
+    },
+  })
 
   const hierarchy = useMemo(
     () => (load.status === 'loaded' ? buildHierarchy(load.items) : null),
@@ -296,11 +305,11 @@ export function Board({ project, parent }: BoardProps) {
       )}
 
       {hierarchy && (
-        <div class="board" role="list" aria-label="Nástěnka">
+        <div class={`board${drag ? ' board-dragging' : ''}`} role="list" aria-label="Nástěnka">
           {columns.map((column) => (
             <section
               key={column.status}
-              class="column"
+              class={`column${columnDropClass(drag, column.status)}`}
               role="listitem"
               aria-label={column.title}
               data-status={column.status}
@@ -322,6 +331,8 @@ export function Board({ project, parent }: BoardProps) {
                     slug={project.slug}
                     idle={claimIdle(activity.get(task.id), now)}
                     busy={moving.has(task.id)}
+                    dragging={drag?.id === task.id ? drag : null}
+                    dragProps={cardProps(task)}
                     onMove={(transition) => void startMove(task, transition)}
                   />
                 ))}
@@ -332,6 +343,13 @@ export function Board({ project, parent }: BoardProps) {
       )}
     </div>
   )
+}
+
+/** Třída sloupce při tažení: povolený cíl, cíl pod ukazatelem, ztlumený. */
+function columnDropClass(drag: DragState | null, status: string): string {
+  if (!drag || status === drag.from) return ''
+  if (!drag.allowed.has(status)) return ' column-drop-dim'
+  return drag.over === status ? ' column-drop-ok column-drop-over' : ' column-drop-ok'
 }
 
 function allTasks(hierarchy: Hierarchy): HierarchyItem[] {
@@ -374,10 +392,23 @@ interface CardProps {
   idle: number | null
   /** Zápis přesunu právě běží. */
   busy: boolean
+  /** Stav tažení, když se táhne právě tato karta. */
+  dragging: DragState | null
+  dragProps: ReturnType<ReturnType<typeof useCardDrag<HierarchyItem>>['cardProps']>
   onMove: (transition: Transition) => void
 }
 
-function Card({ task, hierarchy, colors, slug, idle, busy, onMove }: CardProps) {
+function Card({
+  task,
+  hierarchy,
+  colors,
+  slug,
+  idle,
+  busy,
+  dragging,
+  dragProps,
+  onMove,
+}: CardProps) {
   const blocked = task.blocked !== ''
   const node = hierarchy.byId.get(task.id)
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
@@ -390,11 +421,17 @@ function Card({ task, hierarchy, colors, slug, idle, busy, onMove }: CardProps) 
     idle !== null && 'card-stale',
     epic && `card-epic epic-${epic.color}`,
     busy && 'card-moving',
+    dragging && 'card-dragging',
   ]
   const targets = moveTargets(task)
   return (
-    <li class={classes.filter(Boolean).join(' ')} data-id={task.id}>
-      <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
+    <li
+      class={classes.filter(Boolean).join(' ')}
+      data-id={task.id}
+      style={dragging ? { transform: `translate(${dragging.dx}px, ${dragging.dy}px)` } : undefined}
+      {...dragProps}
+    >
+      <a class="card-link" draggable={false} href={routeHref({ name: 'item', slug, id: task.id })}>
         <div class="card-head">
           <span class="card-id-line">
             {grouping && <span class="badge">{KIND_LABEL[task.kind]}</span>}
