@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { buildColumns, loadTasks, type TaskCard } from '../lib/board'
 import type { Project } from '../lib/projects'
 import { useHub } from './hub-context'
+import { routeHref } from './route'
 
 type Load =
   | { status: 'loading' }
@@ -84,7 +85,7 @@ export function Board({ project }: { project: Project }) {
               </h3>
               <ul class="cards">
                 {column.tasks.map((task) => (
-                  <Card key={task.id} task={task} />
+                  <Card key={task.id} task={task} slug={project.slug} />
                 ))}
               </ul>
             </section>
@@ -95,21 +96,23 @@ export function Board({ project }: { project: Project }) {
   )
 }
 
-function Card({ task }: { task: TaskCard }) {
+function Card({ task, slug }: { task: TaskCard; slug: string }) {
   const blocked = task.blocked !== ''
   return (
     <li class={`card-task${blocked ? ' card-blocked' : ''}`} data-id={task.id}>
-      <div class="card-head">
-        <code class="card-id">{task.id}</code>
-        <span class={`priority priority-${task.priority}`}>{task.priority}</span>
-      </div>
-      <p class="card-title">{task.title}</p>
-      {task.assignee && <p class="card-assignee">{task.assignee}</p>}
-      {blocked && (
-        <p class="card-blocked-reason">
-          <strong>Blokováno:</strong> {task.blocked}
-        </p>
-      )}
+      <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
+        <div class="card-head">
+          <code class="card-id">{task.id}</code>
+          <span class={`priority priority-${task.priority}`}>{task.priority}</span>
+        </div>
+        <p class="card-title">{task.title}</p>
+        {task.assignee && <p class="card-assignee">{task.assignee}</p>}
+        {blocked && (
+          <p class="card-blocked-reason">
+            <strong>Blokováno:</strong> {task.blocked}
+          </p>
+        )}
+      </a>
     </li>
   )
 }

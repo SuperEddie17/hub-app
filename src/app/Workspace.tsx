@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { loadProjects, type Project } from '../lib/projects'
 import { Board } from './Board'
 import { useHub } from './hub-context'
+import { ItemDetail } from './ItemDetail'
 import { ProjectPicker } from './ProjectPicker'
+import { navigate, routeHref, useRoute } from './route'
 import { loadSelectedProject, saveSelectedProject } from './session'
 
 type Load =
@@ -10,47 +12,49 @@ type Load =
   | { status: 'error'; message: string }
   | { status: 'loaded'; projects: Project[] }
 
-/** Přihlášená část aplikace: výběr projektu a jeho obsah. */
+/** Přihlášená část aplikace: výběr projektu, nástěnka a detail položky. */
 export function Workspace() {
   const { client } = useHub()
+  const { route, isEmpty } = useRoute()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
-  const [selected, setSelected] = useState<string | null>(() => loadSelectedProject())
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoad({ status: 'loading' })
     loadProjects(client).then(
-      (projects) => {
-        if (cancelled) return
-        setLoad({ status: 'loaded', projects })
-        // Zapamatovaný projekt mohl mezitím z hubu zmizet.
-        setSelected((current) => {
-          if (current && !projects.some((p) => p.slug === current)) {
-            saveSelectedProject(null)
-            return null
-          }
-          return current
-        })
-      },
-      (error: unknown) => {
-        if (!cancelled) {
-          setLoad({
-            status: 'error',
-            message: error instanceof Error ? error.message : 'Projekty se nepodařilo načíst.',
-          })
-        }
-      },
+      (projects) => !cancelled && setLoad({ status: 'loaded', projects }),
+      (error: unknown) =>
+        !cancelled &&
+        setLoad({
+          status: 'error',
+          message: error instanceof Error ? error.message : 'Projekty se nepodařilo načíst.',
+        }),
     )
     return () => {
       cancelled = true
     }
   }, [client, attempt])
 
-  const select = useCallback((slug: string | null) => {
-    saveSelectedProject(slug)
-    setSelected(slug)
-  }, [])
+  const projects = load.status === 'loaded' ? load.projects : null
+  const slug = route.name === 'projects' ? null : route.slug
+  const project = projects?.find((p) => p.slug === slug) ?? null
+
+  useEffect(() => {
+    if (!projects) return
+    // Bez adresy v URL se otevře naposledy vybraný projekt, pokud v hubu pořád je.
+    if (isEmpty) {
+      const remembered = loadSelectedProject()
+      if (remembered && projects.some((p) => p.slug === remembered)) {
+        navigate({ name: 'board', slug: remembered }, { replace: true })
+      } else if (remembered) {
+        saveSelectedProject(null)
+      }
+      return
+    }
+    if (route.name === 'projects') saveSelectedProject(null)
+    else if (project) saveSelectedProject(project.slug)
+  }, [projects, isEmpty, route.name, project])
 
   if (load.status === 'loading') {
     return <p class="muted">Načítám projekty…</p>
@@ -67,23 +71,40 @@ export function Workspace() {
     )
   }
 
-  const project = load.projects.find((p) => p.slug === selected)
-
-  if (!project) {
+  if (route.name === 'projects') {
     return (
       <section>
         <h2 class="section-title">Projekty</h2>
-        <ProjectPicker projects={load.projects} selected={selected} onSelect={select} />
+        <ProjectPicker
+          projects={load.projects}
+          selected={null}
+          onSelect={(s) => navigate({ name: 'board', slug: s })}
+        />
       </section>
     )
+  }
+
+  if (!project) {
+    return (
+      <div class="alert alert-error" role="alert">
+        <p>Projekt {route.slug} v hubu není.</p>
+        <a class="button" href={routeHref({ name: 'projects' })}>
+          ← Projekty
+        </a>
+      </div>
+    )
+  }
+
+  if (route.name === 'item') {
+    return <ItemDetail key={route.id} project={project} id={route.id} />
   }
 
   return (
     <section>
       <nav class="subbar" aria-label="Navigace">
-        <button type="button" class="button" onClick={() => select(null)}>
+        <a class="button" href={routeHref({ name: 'projects' })}>
           ← Projekty
-        </button>
+        </a>
         <h2 class="section-title">{project.title}</h2>
       </nav>
       <Board key={project.slug} project={project} />
