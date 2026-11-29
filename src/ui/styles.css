@@ -1523,3 +1523,12 @@ a.button {
 .conflict-refused {
   font-weight: 600;
 }
+
+/* Typ položky na kartě Epicu a Story */
+
+.card-id-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}

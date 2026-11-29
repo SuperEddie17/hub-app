@@ -6,8 +6,10 @@ import { assignEpicColors, epicColorOf, type EpicColor } from '../lib/epic-color
 import {
   buildHierarchy,
   loadHierarchyItems,
+  descendantItems,
+  itemsWithoutParent,
+  NO_PARENT,
   parentOptions,
-  tasksUnder,
   toHierarchyItem,
   type Hierarchy,
   type HierarchyItem,
@@ -35,6 +37,7 @@ export function Board({ project, parent }: BoardProps) {
   const { client } = useHub()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [showCancelled, setShowCancelled] = useState(false)
+  const [showGrouping, setShowGrouping] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -77,9 +80,21 @@ export function Board({ project, parent }: BoardProps) {
     () => (hierarchy ? assignEpicColors(hierarchy) : new Map<string, EpicColor>()),
     [hierarchy],
   )
-  const filterNode = parent ? hierarchy?.byId.get(parent) : undefined
-  const filtered = hierarchy && parent ? tasksUnder(hierarchy, parent) : null
-  const unknownFilter = hierarchy !== null && parent !== undefined && filtered === null
+  const noParent = parent === NO_PARENT
+  const filterNode = parent && !noParent ? hierarchy?.byId.get(parent) : undefined
+  // Filtr přijímá jen Epic nebo Story; jiné ID (Task, neznámé) je neplatný filtr.
+  const unknownFilter =
+    hierarchy !== null &&
+    parent !== undefined &&
+    !noParent &&
+    (!filterNode || filterNode.item.kind === 'task')
+  const scoped = useMemo(() => {
+    if (!hierarchy) return null
+    if (parent === undefined) return [...hierarchy.byId.values()].map((n) => n.item)
+    if (noParent) return itemsWithoutParent(hierarchy)
+    const node = hierarchy.byId.get(parent)
+    return node && node.item.kind !== 'task' ? descendantItems(node) : []
+  }, [hierarchy, parent, noParent])
 
   const tasks = useMemo(() => (hierarchy ? allTasks(hierarchy) : []), [hierarchy])
   // Až po vykreslení nástěnky, paralelně a jen pro Claimy Agentů.
@@ -88,9 +103,9 @@ export function Board({ project, parent }: BoardProps) {
 
   const columns = useMemo(() => {
     if (!hierarchy) return []
-    const shown = filtered ?? (unknownFilter ? [] : tasks)
+    const shown = (scoped ?? []).filter((i) => showGrouping || i.kind === 'task')
     return buildColumns(shown, { showCancelled })
-  }, [hierarchy, tasks, filtered, unknownFilter, showCancelled])
+  }, [hierarchy, scoped, showGrouping, showCancelled])
 
   const setFilter = (id: string) =>
     navigate({ name: 'board', slug: project.slug, ...(id ? { parent: id } : {}) })
@@ -104,6 +119,14 @@ export function Board({ project, parent }: BoardProps) {
         {hierarchy && (
           <ParentFilter hierarchy={hierarchy} value={parent ?? ''} onChange={setFilter} />
         )}
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={showGrouping}
+            onChange={(e) => setShowGrouping(e.currentTarget.checked)}
+          />
+          <span>Zobrazit Epicy a Story</span>
+        </label>
         <label class="check">
           <input
             type="checkbox"
@@ -130,6 +153,15 @@ export function Board({ project, parent }: BoardProps) {
               {filterNode.item.title}
             </a>
           </span>
+          <a class="button button-small" href={clearHref}>
+            Zrušit filtr
+          </a>
+        </p>
+      )}
+
+      {noParent && (
+        <p class="board-filter">
+          <span>Jen položky bez Epicu a Story</span>
           <a class="button button-small" href={clearHref}>
             Zrušit filtr
           </a>
@@ -207,12 +239,13 @@ interface ParentFilterProps {
 function ParentFilter({ hierarchy, value, onChange }: ParentFilterProps) {
   const options = parentOptions(hierarchy)
   if (!options.length) return null
-  const known = options.some((o) => o.id === value)
+  const known = value === NO_PARENT || options.some((o) => o.id === value)
   return (
     <label class="board-filter-select">
       <span class="visually-hidden">Filtr podle Epicu nebo Story</span>
       <select value={known ? value : ''} onChange={(e) => onChange(e.currentTarget.value)}>
         <option value="">Všechny Epicy a Story</option>
+        <option value={NO_PARENT}>Bez Epicu a Story</option>
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {`${o.depth ? '   └ ' : ''}${KIND_LABEL[o.kind]}: ${o.title}`}
@@ -238,6 +271,7 @@ function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
   const issue = node?.item === task ? node.parentIssue : null
   const epic = node?.item === task ? epicColorOf(hierarchy, colors, task.id) : null
+  const grouping = task.kind !== 'task'
   const classes = [
     'card-task',
     blocked && 'card-blocked',
@@ -248,7 +282,10 @@ function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
     <li class={classes.filter(Boolean).join(' ')} data-id={task.id}>
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
         <div class="card-head">
-          <code class="card-id">{task.id}</code>
+          <span class="card-id-line">
+            {grouping && <span class="badge">{KIND_LABEL[task.kind]}</span>}
+            <code class="card-id">{task.id}</code>
+          </span>
           <span class={`priority priority-${task.priority}`}>{task.priority}</span>
         </div>
         <p class="card-title">{task.title}</p>
