@@ -1498,3 +1498,14 @@ a.button {
 .epic-card[data-status='cancelled'] .epic-chip-name {
   font-weight: 400;
 }
+
+/* Konflikt: seznam změn od jiného autora a důvod, proč akci nejde zopakovat. */
+.conflict-changes {
+  margin: 6px 0;
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.conflict-refused {
+  font-weight: 600;
+}

@@ -11,10 +11,18 @@ import {
 import { parseList } from '../lib/item'
 import type { AppliedTransition } from '../lib/workflow'
 import { ParentPicker } from './ParentPicker'
-import { useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
+import { fieldGuard } from '../lib/retry'
+import { problemProps, useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
 
 export interface HeaderEditorProps extends ItemWriteOptions {
   slug: string
+}
+
+const SAVE_LABEL: Record<EditableField, string> = {
+  title: 'Uložit název',
+  priority: 'Uložit prioritu',
+  labels: 'Uložit labels',
+  parent: 'Uložit rodiče',
 }
 
 /** Rozepsané hodnoty; `undefined` = pole nikdo neměnil, ukazuje se hodnota ze souboru. */
@@ -34,7 +42,8 @@ export function HeaderEditor(props: HeaderEditorProps) {
   const { item, slug } = props
   const { fields, heading } = item.parsed
   const [drafts, setDrafts] = useState<Drafts>({})
-  const { busy, problem, run, reload } = useItemWrite(props)
+  const writer = useItemWrite(props)
+  const { busy, run } = writer
 
   const current = {
     title: fields.title || heading || '',
@@ -50,19 +59,23 @@ export function HeaderEditor(props: HeaderEditorProps) {
   const set = <K extends keyof Drafts>(key: K, value: Drafts[K]) =>
     setDrafts((d) => ({ ...d, [key]: value }))
 
-  async function save(
+  function save(
     field: EditableField,
     prepare: (content: string, date: string) => AppliedTransition,
   ) {
-    // Po uložení se pole vrátí k hodnotě ze souboru (už nové).
-    if (await run(prepare)) setDrafts(({ [field]: _, ...rest }) => rest)
+    void run(prepare, {
+      label: SAVE_LABEL[field],
+      guard: fieldGuard(field),
+      // Po uložení se pole vrátí k hodnotě ze souboru (už nové).
+      onDone: () => setDrafts(({ [field]: _, ...rest }) => rest),
+    })
   }
 
   const onSubmit =
     (field: EditableField, prepare: (content: string, date: string) => AppliedTransition) =>
     (e: Event) => {
       e.preventDefault()
-      void save(field, prepare)
+      save(field, prepare)
     }
 
   return (
@@ -172,12 +185,7 @@ export function HeaderEditor(props: HeaderEditorProps) {
         </form>
       )}
 
-      <WriteProblemView
-        problem={problem}
-        busy={busy}
-        onReload={reload}
-        kept="rozepsané hodnoty zůstanou"
-      />
+      <WriteProblemView {...problemProps(writer)} kept="rozepsané hodnoty zůstanou" />
     </section>
   )
 }
