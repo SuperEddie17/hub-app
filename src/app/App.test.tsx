@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { GitHubError } from '../lib/github'
-import { parseItem } from '../lib/item'
+import { fillTemplate } from '../lib/create'
+import { getSection, parseItem, setSection } from '../lib/item'
 import { App } from './App'
 import { PROJECT_KEY, STORAGE_KEY } from './session'
 import { REPO, fakeClients, fakeSha, type HubFiles, type WriteCall } from './test-utils'
 import templateTask from '../lib/__fixtures__/template-task.md?raw'
 import templateStory from '../lib/__fixtures__/template-story.md?raw'
 import templateEpic from '../lib/__fixtures__/template-epic.md?raw'
+import realTask from '../lib/__fixtures__/real-task.md?raw'
+import realStory from '../lib/__fixtures__/real-story.md?raw'
 
 const STORED = { token: 'github_pat_ulozeny', owner: 'SuperEddie17', repo: 'task-manager' }
 
@@ -310,7 +313,10 @@ Owner vloží **token**. <script>window.hacked = true</script>
     expect(document.querySelector('.markdown script')).toBeNull()
     expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined()
     expect(
-      screen.getByRole('heading', { name: 'Implementation Plan' }).nextElementSibling!.textContent,
+      screen
+        .getByRole('heading', { name: 'Implementation Plan' })
+        .closest('section')!
+        .querySelector('.muted')!.textContent,
     ).toBe('Prázdné.')
   })
 
@@ -807,6 +813,130 @@ Text.
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0]!.sha).toBe(fakeSha(external))
     expect(files[PATH]).toContain('Mezitím.\n- ')
+  })
+})
+
+describe('App – úprava Popisu a AC', () => {
+  const PATH = 'projects/hub-app/tasks/hub-aaaaa.md'
+  const EPIC_PATH = 'projects/hub-app/epics/hub-eeeee.md'
+
+  function start(content: string = realTask.replace(/hub-h4bn9/g, 'hub-aaaaa'), path = PATH) {
+    const files: HubFiles = {
+      'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+      [path]: content,
+    }
+    const writes: WriteCall[] = []
+    const id = path.replace(/^.*\/(hub-\w+)\.md$/, '$1')
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/#/p/hub-app/item/${id}`)
+    render(<App createClient={fakeClients(REPO, files, writes).createClient} />)
+    return { files, writes, content }
+  }
+
+  const textarea = () => screen.getByLabelText(/^Text sekce/) as HTMLTextAreaElement
+
+  it('upravit jde jen Popis a AC, ne Log, plán ani Result', async () => {
+    start()
+    await screen.findByRole('heading', { name: 'Log', level: 3 })
+    const editable = screen
+      .getAllByRole('button', { name: /^Upravit / })
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(editable).toEqual(['Upravit hlavičku', 'Upravit Popis', 'Upravit Acceptance Criteria'])
+  })
+
+  it('úprava s náhledem zapíše jen sekci jedním commitem', async () => {
+    const { files, writes, content } = start()
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit Popis' }))
+    expect(textarea().value).toBe(getSection(parseItem(content), 'Popis'))
+    fireEvent.input(textarea(), { target: { value: 'Nový **popis**.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Náhled' }))
+    const preview = screen.getByRole('region', { name: 'Náhled: Popis' })
+    expect(preview.querySelector('strong')!.textContent).toBe('popis')
+    expect(document.querySelector('.section-editor')!.className).toContain('mode-preview')
+    fireEvent.click(screen.getByRole('button', { name: 'Úprava' }))
+    expect(document.querySelector('.section-editor')!.className).toContain('mode-edit')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toMatchObject({ path: PATH, message: 'hub-aaaaa: úprava Popis' })
+    expect(files[PATH]).toMatch(
+      new RegExp(
+        '^' +
+          escape(setSection(content, 'Popis', 'Nový **popis**.')) +
+          '- \\d{4}-\\d{2}-\\d{2} me: úprava Popis\\n$',
+      ),
+    )
+    await waitFor(() => expect(document.querySelector('.section-editor')).toBeNull())
+    expect(screen.getByText('popis').tagName).toBe('STRONG')
+  })
+
+  it('nadpis ## v textu odmítne a nic nezapíše', async () => {
+    const { writes } = start()
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit Popis' }))
+    fireEvent.input(textarea(), { target: { value: 'a\n## Log\nb' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('nadpis')
+    expect(writes).toEqual([])
+  })
+
+  it('chybějící Roadmapu u Epicu ukáže a jde vyplnit', async () => {
+    const epic =
+      '---\nid: hub-eeeee\ntitle: E\nstatus: refinement\n---\n# E\n\n## Popis\nP\n\n## Log\n'
+    const { files, writes } = start(epic, EPIC_PATH)
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit Roadmap' }))
+    fireEvent.input(textarea(), { target: { value: '1. První' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(files[EPIC_PATH]).toMatch(
+      /## Popis\nP\n\n## Roadmap\n1\. První\n\n## Log\n- [\d-]+ me: úprava Roadmap\n$/,
+    )
+  })
+
+  it('při konfliktu nic nepřepíše a rozepsaný text zůstane', async () => {
+    const { files, writes, content } = start()
+    fireEvent.click(await screen.findByRole('button', { name: 'Upravit Popis' }))
+    const external = content + '- 2026-11-30 agent:claude-code: Mezitím.\n'
+    files[PATH] = external
+    fireEvent.input(textarea(), { target: { value: 'Můj text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('nic jsem nepřepsal')
+    expect(files[PATH]).toBe(external)
+    fireEvent.click(screen.getByRole('button', { name: 'Načíst znovu' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(textarea().value).toBe('Můj text')
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.sha).toBe(fakeSha(external))
+  })
+
+  it('posun do ToDo bez Popisu a AC varuje a zapíše až po potvrzení', async () => {
+    const draft = fillTemplate(
+      templateTask,
+      { id: 'hub-aaaaa', title: 'Nápad', created: '2026-11-29' },
+      'task',
+    )
+    const { files, writes } = start(draft)
+    fireEvent.click(await screen.findByRole('button', { name: '→ ToDo' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Popis, Acceptance Criteria')
+    expect(writes).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '→ ToDo' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Přesto posunout do ToDo' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-aaaaa: todo')
+    expect(files[PATH]).toContain('status: todo\n')
+  })
+
+  it('připravená položka jde do ToDo bez varování', async () => {
+    const ready = realStory.replace('status: todo', 'status: refinement')
+    const path = 'projects/hub-app/stories/hub-x39b6.md'
+    const { writes } = start(ready, path)
+    fireEvent.click(await screen.findByRole('button', { name: '→ ToDo' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.message).toBe('hub-x39b6: todo')
   })
 })
 

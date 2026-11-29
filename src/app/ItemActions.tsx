@@ -1,6 +1,12 @@
 import { useState } from 'preact/hooks'
 import { addLogEntry, clearBlocked, setBlocked, waitsForPlanApproval } from '../lib/actions'
-import { allowedTransitions, applyTransition, type AppliedTransition } from '../lib/workflow'
+import { missingForTodo } from '../lib/sections'
+import {
+  allowedTransitions,
+  applyTransition,
+  type AppliedTransition,
+  type Transition,
+} from '../lib/workflow'
 import { useItemWrite, WriteProblemView, type ItemWriteOptions } from './item-write'
 
 export type ItemActionsProps = ItemWriteOptions
@@ -9,6 +15,7 @@ export type ItemActionsProps = ItemWriteOptions
 export function ItemActions(props: ItemActionsProps) {
   const { item } = props
   const [note, setNote] = useState('')
+  const [unready, setUnready] = useState<{ transition: Transition; missing: string[] } | null>(null)
   const { busy, problem, run: write, reload } = useItemWrite(props)
   const { fields } = item.parsed
   const blocked = fields.blocked ?? ''
@@ -16,7 +23,23 @@ export function ItemActions(props: ItemActionsProps) {
 
   /** Připraví změnu (může odmítnout chybějící poznámku) a zapíše ji jedním commitem. */
   async function run(prepare: (content: string, note: string, date: string) => AppliedTransition) {
+    setUnready(null)
     if (await write((content, date) => prepare(content, note, date))) setNote('')
+  }
+
+  /**
+   * README: `todo` = má Popis a AC. Před posunem z refinementu upozorní na chybějící
+   * sekce, Owner může přechod vědomě potvrdit.
+   */
+  function transition(t: Transition, confirmed = false) {
+    if (!confirmed && fields.status === 'refinement' && t.to === 'todo') {
+      const missing = missingForTodo(item.kind, item.content)
+      if (missing.length) {
+        setUnready({ transition: t, missing })
+        return
+      }
+    }
+    void run((content, n, date) => applyTransition(content, t, { note: n, date }))
   }
 
   return (
@@ -42,9 +65,7 @@ export function ItemActions(props: ItemActionsProps) {
               type="button"
               class={`button${t.kind === 'normal' ? ' button-primary' : ''}${t.kind === 'cancel' ? ' button-danger' : ''}`}
               disabled={busy}
-              onClick={() =>
-                run((content, n, date) => applyTransition(content, t, { note: n, date }))
-              }
+              onClick={() => transition(t)}
             >
               {t.label}
             </button>
@@ -72,6 +93,27 @@ export function ItemActions(props: ItemActionsProps) {
         )}
       </div>
 
+      {unready && (
+        <div class="alert alert-warning" role="alert">
+          <p>
+            Položka nemá vyplněné: {unready.missing.join(', ')}. Do ToDo patří jen připravené
+            položky s Popisem a AC.
+          </p>
+          <div class="transitions">
+            <button
+              type="button"
+              class="button"
+              disabled={busy}
+              onClick={() => transition(unready.transition, true)}
+            >
+              Přesto posunout do ToDo
+            </button>
+            <button type="button" class="button" onClick={() => setUnready(null)}>
+              Zpět
+            </button>
+          </div>
+        </div>
+      )}
       <WriteProblemView problem={problem} busy={busy} onReload={reload} kept="poznámka zůstane" />
     </section>
   )
