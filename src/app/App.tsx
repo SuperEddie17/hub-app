@@ -3,6 +3,7 @@ import { GitHubError } from '../lib/github'
 import { LoginError, defaultCreateClient, verifySession, type CreateClient } from './auth'
 import { HubContext, type Hub } from './hub-context'
 import { Login } from './Login'
+import { Workspace } from './Workspace'
 import { clearSession, loadSession, saveSession, type Session } from './session'
 
 export interface AppProps {
@@ -100,9 +101,7 @@ export function App({ createClient = defaultCreateClient }: AppProps) {
                 {warning}
               </p>
             ))}
-            <p class="muted">
-              Přihlášeno k {hub.repo.fullName}. Nástěnka přijde v dalších tascích.
-            </p>
+            <Workspace />
           </main>
         </HubContext.Provider>
       )}
