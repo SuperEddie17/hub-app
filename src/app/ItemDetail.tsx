@@ -73,6 +73,13 @@ export function ItemDetail({ project, id }: { project: Project; id: string }) {
   )
 }
 
+/** Sekce, které detail ukáže nahoře a zvýrazněné. */
+const PINNED_SECTIONS: Record<LoadedItem['kind'], readonly string[]> = {
+  task: [],
+  story: [],
+  epic: ['Roadmap'],
+}
+
 interface ItemViewProps {
   item: LoadedItem
   slug: string
@@ -88,6 +95,25 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
   const labels = parseList(fields.labels ?? '')
   const [editing, setEditing] = useState(false)
   const [editingSection, setEditingSection] = useState<string | null>(null)
+  const all = withEditableSections(item.kind, sections)
+  // Roadmap Epicu je hned nahoře a zvýrazněná, ostatní sekce v pořadí souboru.
+  const isPinned = (title: string) => PINNED_SECTIONS[item.kind].includes(title)
+  const pinned = all.filter((s) => isPinned(s.title))
+  const rest = all.filter((s) => !isPinned(s.title))
+  const renderSection = (section: ItemSection) => (
+    <DetailSection
+      key={section.title}
+      section={section}
+      highlight={isPinned(section.title)}
+      editable={isEditableSection(item.kind, section.title)}
+      editing={editingSection === section.title}
+      onEdit={() => setEditingSection(section.title)}
+      onClose={() => setEditingSection(null)}
+      item={item}
+      onSaved={onSaved}
+      onReload={onReload}
+    />
+  )
 
   return (
     <>
@@ -154,21 +180,11 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
 
       <ItemActions item={item} onSaved={onSaved} onReload={onReload} />
 
+      {pinned.map(renderSection)}
+
       {item.kind !== 'task' && <ItemChildren slug={slug} id={item.id} />}
 
-      {withEditableSections(item.kind, sections).map((section) => (
-        <DetailSection
-          key={section.title}
-          section={section}
-          editable={isEditableSection(item.kind, section.title)}
-          editing={editingSection === section.title}
-          onEdit={() => setEditingSection(section.title)}
-          onClose={() => setEditingSection(null)}
-          item={item}
-          onSaved={onSaved}
-          onReload={onReload}
-        />
-      ))}
+      {rest.map(renderSection)}
     </>
   )
 }
@@ -191,6 +207,7 @@ function withEditableSections(kind: LoadedItem['kind'], sections: ItemSection[])
 
 interface DetailSectionProps {
   section: ItemSection
+  highlight?: boolean
   editable: boolean
   editing: boolean
   onEdit: () => void
@@ -202,6 +219,7 @@ interface DetailSectionProps {
 
 function DetailSection({
   section,
+  highlight = false,
   editable,
   editing,
   onEdit,
@@ -209,7 +227,10 @@ function DetailSection({
   ...write
 }: DetailSectionProps) {
   return (
-    <section class="detail-section">
+    <section
+      class={`detail-section${highlight ? ' detail-section-highlight' : ''}`}
+      aria-label={section.title}
+    >
       <div class="detail-section-head">
         <h3>{section.title}</h3>
         {editable && !editing && (
