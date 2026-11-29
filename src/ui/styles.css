@@ -1374,6 +1374,20 @@ a.button {
   border: 2px solid var(--danger);
 }
 
+/* Zaseklý Claim = oranžový rámeček; blokace má přednost. */
+.card-task.card-stale:not(.card-blocked) {
+  border: 2px dashed var(--warning);
+}
+
+.card-stale-claim {
+  margin-top: 8px !important;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--warning);
+  background: var(--warning-bg);
+  font-size: 0.85rem;
+}
+
 .card-task.card-epic {
   border-left: 4px solid var(--epic);
 }

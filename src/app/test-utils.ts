@@ -56,14 +56,19 @@ export interface WriteCall {
   message: string
 }
 
+/** Datum posledního commitu podle cesty souboru (ISO), pro zaseklé Claimy. */
+export type CommitDates = Record<string, string>
+
 /**
  * Klient nad souborovým hubem v paměti. Zápis kontroluje `sha` jako GitHub:
- * nesedí-li, vyhodí konflikt. `writes` zaznamenává provedené zápisy.
+ * nesedí-li, vyhodí konflikt. `writes` zaznamenává provedené zápisy, zápis
+ * nastaví datum posledního commitu souboru na teď.
  */
 export function fakeHubClient(
   files: HubFiles = DEFAULT_FILES,
   repo: RepoInfo = REPO,
   writes: WriteCall[] = [],
+  commitDates: CommitDates = {},
 ) {
   const shaOf = (path: string) => fakeSha(files[path] ?? '')
   return {
@@ -85,12 +90,17 @@ export function fakeHubClient(
       if (content === undefined) throw new GitHubError('not-found', 404)
       return { path, content, sha: shaOf(path) }
     },
+    lastCommitDate: async (path: string) => {
+      const date = commitDates[path]
+      return date ? new Date(date) : null
+    },
     writeFile: async (path: string, content: string, sha: string | null, message: string) => {
       const exists = files[path] !== undefined
       if ((exists && sha !== shaOf(path)) || (!exists && sha)) {
         throw new GitHubError('conflict', 409)
       }
       files[path] = content
+      commitDates[path] = new Date().toISOString()
       writes.push({ path, content, sha, message })
       return { sha: shaOf(path), commitSha: `commit-${writes.length}` }
     },
@@ -102,11 +112,17 @@ export function fakeClients(
   result: RepoInfo | GitHubError | Error = REPO,
   files?: HubFiles,
   writes: WriteCall[] = [],
+  commitDates: CommitDates = {},
 ) {
   const tokens: string[] = []
   const createClient: CreateClient = (session) => {
     tokens.push(session.token)
-    const client = fakeHubClient(files, result instanceof Error ? REPO : result, writes)
+    const client = fakeHubClient(
+      files,
+      result instanceof Error ? REPO : result,
+      writes,
+      commitDates,
+    )
     if (result instanceof Error) {
       ;(client as unknown as { getRepo: () => Promise<RepoInfo> }).getRepo = async () => {
         throw result

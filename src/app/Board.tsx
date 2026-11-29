@@ -13,7 +13,9 @@ import {
   type HierarchyItem,
 } from '../lib/hierarchy'
 import type { Project } from '../lib/projects'
+import { claimIdle, formatIdle } from '../lib/stale-claim'
 import { useHub } from './hub-context'
+import { useClaimActivity } from './use-claim-activity'
 import { EpicChip } from './EpicChip'
 import { QuickCapture } from './QuickCapture'
 import { navigate, routeHref } from './route'
@@ -79,11 +81,16 @@ export function Board({ project, parent }: BoardProps) {
   const filtered = hierarchy && parent ? tasksUnder(hierarchy, parent) : null
   const unknownFilter = hierarchy !== null && parent !== undefined && filtered === null
 
+  const tasks = useMemo(() => (hierarchy ? allTasks(hierarchy) : []), [hierarchy])
+  // Až po vykreslení nástěnky, paralelně a jen pro Claimy Agentů.
+  const activity = useClaimActivity(tasks, attempt)
+  const now = new Date()
+
   const columns = useMemo(() => {
     if (!hierarchy) return []
-    const tasks = filtered ?? (unknownFilter ? [] : allTasks(hierarchy))
-    return buildColumns(tasks, { showCancelled })
-  }, [hierarchy, filtered, unknownFilter, showCancelled])
+    const shown = filtered ?? (unknownFilter ? [] : tasks)
+    return buildColumns(shown, { showCancelled })
+  }, [hierarchy, tasks, filtered, unknownFilter, showCancelled])
 
   const setFilter = (id: string) =>
     navigate({ name: 'board', slug: project.slug, ...(id ? { parent: id } : {}) })
@@ -174,6 +181,7 @@ export function Board({ project, parent }: BoardProps) {
                     hierarchy={hierarchy}
                     colors={colors}
                     slug={project.slug}
+                    idle={claimIdle(activity.get(task.id), now)}
                   />
                 ))}
               </ul>
@@ -220,15 +228,22 @@ interface CardProps {
   hierarchy: Hierarchy
   colors: Map<string, EpicColor>
   slug: string
+  /** Doba nečinnosti zaseklého Claimu, jinak `null`. */
+  idle: number | null
 }
 
-function Card({ task, hierarchy, colors, slug }: CardProps) {
+function Card({ task, hierarchy, colors, slug, idle }: CardProps) {
   const blocked = task.blocked !== ''
   const node = hierarchy.byId.get(task.id)
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
   const issue = node?.item === task ? node.parentIssue : null
   const epic = node?.item === task ? epicColorOf(hierarchy, colors, task.id) : null
-  const classes = ['card-task', blocked && 'card-blocked', epic && `card-epic epic-${epic.color}`]
+  const classes = [
+    'card-task',
+    blocked && 'card-blocked',
+    idle !== null && 'card-stale',
+    epic && `card-epic epic-${epic.color}`,
+  ]
   return (
     <li class={classes.filter(Boolean).join(' ')} data-id={task.id}>
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
@@ -259,6 +274,11 @@ function Card({ task, hierarchy, colors, slug }: CardProps) {
             </p>
           ))}
         {task.assignee && <p class="card-assignee">{task.assignee}</p>}
+        {idle !== null && (
+          <p class="card-stale-claim">
+            <strong>Zaseklý Claim</strong> · bez aktivity {formatIdle(idle)}
+          </p>
+        )}
         {blocked && (
           <p class="card-blocked-reason">
             <strong>Blokováno:</strong> {task.blocked}

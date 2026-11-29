@@ -142,6 +142,20 @@ export class GitHubClient {
   }
 
   /**
+   * Datum posledního commitu ve větvi hubu, který změnil soubor `path`
+   * (datum committeru, tedy kdy změna do větve přišla). `null`, když žádný není.
+   */
+  async lastCommitDate(path: string): Promise<Date | null> {
+    const data = await this.#request<CommitResponse[]>('GET', `${this.#repoPath()}/commits`, {
+      sha: this.branch,
+      path,
+      per_page: '1',
+    })
+    const date = data[0]?.commit.committer?.date ?? data[0]?.commit.author?.date
+    return date ? new Date(date) : null
+  }
+
+  /**
    * Zapíše soubor jako jeden commit do větve hubu.
    * `sha` je verze, ze které změna vychází (`null` pro nový soubor). Když se
    * soubor mezitím změnil, vyhodí `GitHubError` s `kind: 'conflict'`.
@@ -270,6 +284,10 @@ interface ContentResponse {
 
 interface BlobResponse {
   content: string
+}
+
+interface CommitResponse {
+  commit: { committer?: { date?: string } | null; author?: { date?: string } | null }
 }
 
 interface WriteResponse {

@@ -111,6 +111,24 @@ describe('GitHubClient', () => {
     expect(url.searchParams.get('ref')).toBe('main')
   })
 
+  it('lastCommitDate vrátí datum posledního commitu souboru ve větvi', async () => {
+    const { client, fetch } = clientWith(
+      json(200, [{ commit: { committer: { date: '2026-11-28T10:00:00Z' } } }]),
+    )
+    const date = await client.lastCommitDate('projects/hub-app/tasks/hub-a1b2c.md')
+    expect(date?.toISOString()).toBe('2026-11-28T10:00:00.000Z')
+    const { url } = call(fetch)
+    expect(url.pathname).toBe('/repos/SuperEddie17/task-manager/commits')
+    expect(url.searchParams.get('path')).toBe('projects/hub-app/tasks/hub-a1b2c.md')
+    expect(url.searchParams.get('sha')).toBe('main')
+    expect(url.searchParams.get('per_page')).toBe('1')
+  })
+
+  it('lastCommitDate bez commitů vrátí null', async () => {
+    const { client } = clientWith(json(200, []))
+    expect(await client.lastCommitDate('a.md')).toBeNull()
+  })
+
   it('listDir na souboru vyhodí chybu', async () => {
     const { client } = clientWith(json(200, { name: 'a.md', path: 'a.md', type: 'file', sha: 's' }))
     expect((await errorOf(client.listDir('a.md'))).kind).toBe('unknown')
