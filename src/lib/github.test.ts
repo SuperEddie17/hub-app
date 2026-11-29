@@ -1,0 +1,240 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  API_ORIGIN,
+  GitHubClient,
+  GitHubError,
+  decodeBase64Utf8,
+  encodeBase64Utf8,
+  isConflict,
+} from './github'
+
+const REF = { owner: 'SuperEddie17', repo: 'task-manager' }
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  })
+}
+
+function clientWith(...responses: Array<Response | Error>) {
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => {
+    const next = responses.shift()
+    if (!next) throw new Error('Žádná další odpověď')
+    if (next instanceof Error) throw next
+    return next
+  })
+  return { client: new GitHubClient('tok_123', REF, { fetch }), fetch }
+}
+
+function call(fetch: ReturnType<typeof clientWith>['fetch'], index = 0) {
+  const [url, init] = fetch.mock.calls[index]!
+  return { url: new URL(url), init: init!, headers: init!.headers as Record<string, string> }
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<GitHubError> {
+  try {
+    await promise
+  } catch (error) {
+    if (error instanceof GitHubError) return error
+    throw error
+  }
+  throw new Error('Očekávána chyba')
+}
+
+describe('base64 UTF-8', () => {
+  it('zachová češtinu a emoji tam i zpět', () => {
+    const text = 'Příliš žluťoučký kůň úpěl ďábelské ódy 🚀\n'
+    expect(decodeBase64Utf8(encodeBase64Utf8(text))).toBe(text)
+  })
+
+  it('dekóduje base64 se zalomením řádků jako z GitHubu', () => {
+    const encoded = encodeBase64Utf8('a'.repeat(200))
+    const wrapped = encoded.replace(/(.{60})/g, '$1\n')
+    expect(decodeBase64Utf8(wrapped)).toBe('a'.repeat(200))
+  })
+})
+
+describe('GitHubClient', () => {
+  it('odmítne prázdný token', () => {
+    expect(() => new GitHubClient('  ', REF)).toThrow()
+  })
+
+  it('posílá token jen v hlavičce a jen na api.github.com', async () => {
+    const { client, fetch } = clientWith(
+      json(200, {
+        full_name: 'SuperEddie17/task-manager',
+        default_branch: 'main',
+        private: true,
+        permissions: { push: true },
+      }),
+    )
+    await client.getRepo()
+    const { url, headers, init } = call(fetch)
+    expect(url.origin).toBe(API_ORIGIN)
+    expect(url.pathname).toBe('/repos/SuperEddie17/task-manager')
+    expect(url.toString()).not.toContain('tok_123')
+    expect(headers.Authorization).toBe('Bearer tok_123')
+    expect(headers['X-GitHub-Api-Version']).toBe('2022-11-28')
+    expect(init.cache).toBe('no-store')
+  })
+
+  it('getRepo vrátí oprávnění k zápisu', async () => {
+    const { client } = clientWith(
+      json(200, {
+        full_name: 'a/b',
+        default_branch: 'main',
+        private: true,
+        permissions: { push: false },
+      }),
+    )
+    expect(await client.getRepo()).toEqual({
+      fullName: 'a/b',
+      defaultBranch: 'main',
+      private: true,
+      canPush: false,
+    })
+  })
+
+  it('listDir vrátí položky složky z větve hubu', async () => {
+    const { client, fetch } = clientWith(
+      json(200, [
+        { name: 'hub-app', path: 'projects/hub-app', type: 'dir', sha: 's1' },
+        { name: 'x.md', path: 'projects/x.md', type: 'file', sha: 's2' },
+        { name: 'link', path: 'projects/link', type: 'symlink', sha: 's3' },
+      ]),
+    )
+    const entries = await client.listDir('projects')
+    expect(entries.map((e) => e.type)).toEqual(['dir', 'file', 'other'])
+    const { url } = call(fetch)
+    expect(url.pathname).toBe('/repos/SuperEddie17/task-manager/contents/projects')
+    expect(url.searchParams.get('ref')).toBe('main')
+  })
+
+  it('listDir na souboru vyhodí chybu', async () => {
+    const { client } = clientWith(json(200, { name: 'a.md', path: 'a.md', type: 'file', sha: 's' }))
+    expect((await errorOf(client.listDir('a.md'))).kind).toBe('unknown')
+  })
+
+  it('readFile dekóduje obsah a vrátí sha', async () => {
+    const text = '---\nid: hub-x6v4q\ntitle: Kanban sloupce podle stavů\n---\n'
+    const { client, fetch } = clientWith(
+      json(200, {
+        name: 'hub-x6v4q.md',
+        path: 'projects/hub-app/tasks/hub-x6v4q.md',
+        type: 'file',
+        sha: 'abc',
+        encoding: 'base64',
+        content: encodeBase64Utf8(text),
+      }),
+    )
+    const file = await client.readFile('projects/hub-app/tasks/hub-x6v4q.md')
+    expect(file).toEqual({ path: 'projects/hub-app/tasks/hub-x6v4q.md', content: text, sha: 'abc' })
+    expect(call(fetch).url.pathname).toBe(
+      '/repos/SuperEddie17/task-manager/contents/projects/hub-app/tasks/hub-x6v4q.md',
+    )
+  })
+
+  it('readFile dočte velký soubor přes Git Blobs API', async () => {
+    const { client, fetch } = clientWith(
+      json(200, {
+        name: 'big.md',
+        path: 'big.md',
+        type: 'file',
+        sha: 'big',
+        encoding: 'none',
+        content: '',
+      }),
+      json(200, { content: encodeBase64Utf8('velký obsah') }),
+    )
+    expect((await client.readFile('big.md')).content).toBe('velký obsah')
+    expect(call(fetch, 1).url.pathname).toBe('/repos/SuperEddie17/task-manager/git/blobs/big')
+  })
+
+  it('enkóduje segmenty cesty', async () => {
+    const { client, fetch } = clientWith(json(200, []))
+    await client.listDir('docs/můj adresář/#1')
+    expect(call(fetch).url.pathname).toBe(
+      '/repos/SuperEddie17/task-manager/contents/docs/m%C5%AFj%20adres%C3%A1%C5%99/%231',
+    )
+  })
+
+  it('writeFile pošle obsah, sha, větev a commit message', async () => {
+    const { client, fetch } = clientWith(
+      json(200, { content: { sha: 'new' }, commit: { sha: 'c1' } }),
+    )
+    const result = await client.writeFile('a.md', 'stav: hotovo ✓', 'old', 'hub-x6v4q: review')
+    expect(result).toEqual({ sha: 'new', commitSha: 'c1' })
+    const { init, headers } = call(fetch)
+    expect(init.method).toBe('PUT')
+    expect(headers['Content-Type']).toBe('application/json')
+    const body = JSON.parse(init.body as string)
+    expect(body).toEqual({
+      message: 'hub-x6v4q: review',
+      content: encodeBase64Utf8('stav: hotovo ✓'),
+      branch: 'main',
+      sha: 'old',
+    })
+  })
+
+  it('writeFile nového souboru neposílá sha', async () => {
+    const { client, fetch } = clientWith(
+      json(201, { content: { sha: 'new' }, commit: { sha: 'c1' } }),
+    )
+    await client.writeFile('nový.md', 'x', null, 'hub-abcde: založení')
+    expect(JSON.parse(call(fetch).init.body as string)).not.toHaveProperty('sha')
+  })
+
+  it('používá zadanou větev', async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => json(200, []))
+    await new GitHubClient('t', { ...REF, branch: 'dev' }, { fetch }).listDir('projects')
+    expect(new URL(fetch.mock.calls[0]![0]).searchParams.get('ref')).toBe('dev')
+  })
+
+  describe('chyby', () => {
+    it.each([
+      [401, {}, { message: 'Bad credentials' }, 'unauthorized'],
+      [403, {}, { message: 'Resource not accessible by personal access token' }, 'forbidden'],
+      [
+        403,
+        { 'x-ratelimit-remaining': '0' },
+        { message: 'API rate limit exceeded' },
+        'rate-limited',
+      ],
+      [429, {}, { message: 'Too many requests' }, 'rate-limited'],
+      [404, {}, { message: 'Not Found' }, 'not-found'],
+      [409, {}, { message: 'a.md does not match abc' }, 'conflict'],
+      [422, {}, { message: '"sha" wasn\'t supplied.' }, 'conflict'],
+      [422, {}, { message: 'Invalid request' }, 'unknown'],
+      [500, {}, { message: 'Server error' }, 'unknown'],
+    ] as const)('%i → %s', async (status, headers, body, kind) => {
+      const { client } = clientWith(json(status, body, headers))
+      const error = await errorOf(client.writeFile('a.md', 'x', 'abc', 'm'))
+      expect(error.kind).toBe(kind)
+      expect(error.status).toBe(status)
+      expect(error.detail).toBe(body.message)
+      expect(error.message).not.toBe('')
+    })
+
+    it('výpadek sítě → network', async () => {
+      const { client } = clientWith(new TypeError('Failed to fetch'))
+      const error = await errorOf(client.listDir('projects'))
+      expect(error.kind).toBe('network')
+      expect(error.status).toBeNull()
+    })
+
+    it('chyba bez JSON těla', async () => {
+      const { client } = clientWith(new Response('Bad gateway', { status: 502 }))
+      const error = await errorOf(client.listDir('projects'))
+      expect(error.kind).toBe('unknown')
+      expect(error.detail).toBeUndefined()
+    })
+
+    it('isConflict rozpozná konflikt', async () => {
+      const { client } = clientWith(json(409, { message: 'conflict' }))
+      const error = await errorOf(client.writeFile('a.md', 'x', 'abc', 'm'))
+      expect(isConflict(error)).toBe(true)
+      expect(isConflict(new Error('x'))).toBe(false)
+    })
+  })
+})
