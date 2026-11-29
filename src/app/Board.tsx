@@ -391,38 +391,92 @@ function FilterBar({ items, filters, onChange }: FilterBarProps) {
     .filter((a) => a !== NO_ASSIGNEE)
     .sort()
   const priorities = ['high', 'medium', 'low'] as const
+  const [open, setOpen] = useState(false)
+  // Na telefonu jsou výběry sbalené; hledání a čipy zůstávají vidět.
+  const selectCount = [filters.priority, filters.label, filters.assignee].filter(
+    (v) => v.length,
+  ).length
+  const chips: { key: string; text: string; remove: () => void }[] = [
+    ...filters.priority.map((v) => ({
+      key: `priority:${v}`,
+      text: `Priorita: ${v}`,
+      remove: () => onChange({ ...filters, priority: filters.priority.filter((x) => x !== v) }),
+    })),
+    ...filters.label.map((v) => ({
+      key: `label:${v}`,
+      text: `Label: ${v}`,
+      remove: () => onChange({ ...filters, label: filters.label.filter((x) => x !== v) }),
+    })),
+    ...filters.assignee.map((v) => ({
+      key: `assignee:${v}`,
+      text: `Assignee: ${v === NO_ASSIGNEE ? 'nepřiřazeno' : v}`,
+      remove: () => onChange({ ...filters, assignee: filters.assignee.filter((x) => x !== v) }),
+    })),
+  ]
   return (
     <div class="filter-bar">
-      <label class="filter-search">
-        <span class="visually-hidden">Hledat podle názvu nebo ID</span>
-        <input
-          type="search"
-          placeholder="Hledat název nebo ID"
-          value={filters.q}
-          onInput={(e) => onChange({ ...filters, q: e.currentTarget.value }, true)}
+      <div class="filter-main">
+        <label class="filter-search">
+          <span class="visually-hidden">Hledat podle názvu nebo ID</span>
+          <input
+            type="search"
+            placeholder="Hledat název, ID"
+            value={filters.q}
+            onInput={(e) => onChange({ ...filters, q: e.currentTarget.value }, true)}
+          />
+        </label>
+        <button
+          type="button"
+          class="button filter-toggle"
+          aria-expanded={open}
+          aria-controls="filter-selects"
+          onClick={() => setOpen((o) => !o)}
+        >
+          Filtry{selectCount > 0 ? ` (${selectCount})` : ''}
+        </button>
+      </div>
+      <div id="filter-selects" class={`filter-selects${open ? ' filter-selects-open' : ''}`}>
+        <FilterSelect
+          label="Priorita"
+          all="Všechny priority"
+          values={filters.priority}
+          options={priorities.map((p) => [p, p])}
+          onChange={(v) => onChange({ ...filters, priority: v as BoardFilters['priority'] })}
         />
-      </label>
-      <FilterSelect
-        label="Priorita"
-        all="Všechny priority"
-        values={filters.priority}
-        options={priorities.map((p) => [p, p])}
-        onChange={(v) => onChange({ ...filters, priority: v as BoardFilters['priority'] })}
-      />
-      <FilterSelect
-        label="Label"
-        all="Všechny labely"
-        values={filters.label}
-        options={labels.map((l) => [l, l])}
-        onChange={(v) => onChange({ ...filters, label: v })}
-      />
-      <FilterSelect
-        label="Assignee"
-        all="Všichni assignee"
-        values={filters.assignee}
-        options={[[NO_ASSIGNEE, 'Nepřiřazeno'], ...assignees.map((a): [string, string] => [a, a])]}
-        onChange={(v) => onChange({ ...filters, assignee: v })}
-      />
+        <FilterSelect
+          label="Label"
+          all="Všechny labely"
+          values={filters.label}
+          options={labels.map((l) => [l, l])}
+          onChange={(v) => onChange({ ...filters, label: v })}
+        />
+        <FilterSelect
+          label="Assignee"
+          all="Všichni assignee"
+          values={filters.assignee}
+          options={[
+            [NO_ASSIGNEE, 'Nepřiřazeno'],
+            ...assignees.map((a): [string, string] => [a, a]),
+          ]}
+          onChange={(v) => onChange({ ...filters, assignee: v })}
+        />
+      </div>
+      {chips.length > 0 && (
+        <ul class="filter-chips" aria-label="Aktivní filtry">
+          {chips.map((chip) => (
+            <li key={chip.key}>
+              <button
+                type="button"
+                class="filter-chip"
+                aria-label={`Zrušit filtr ${chip.text}`}
+                onClick={chip.remove}
+              >
+                {chip.text} <span aria-hidden="true">×</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

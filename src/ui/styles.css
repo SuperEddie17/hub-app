@@ -965,10 +965,89 @@ a.button {
   flex: 1 1 100%;
 }
 
-.filter-search {
+.filter-main {
+  display: flex;
+  gap: 8px;
   flex: 1 1 200px;
   min-width: 0;
-  max-width: 320px;
+  max-width: 420px;
+}
+
+.filter-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.filter-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-toggle {
+  display: none;
+  flex: 0 0 auto;
+  margin-bottom: 0;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filter-chip {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.filter-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 479px) {
+  .filter-main {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .filter-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .filter-selects {
+    display: none;
+    flex: 1 1 100%;
+  }
+
+  .filter-selects-open {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .filter-selects.filter-selects-open .board-filter-select {
+    flex: 0 0 auto;
+    max-width: none;
+  }
+
+  .filter-search input,
+  .filter-selects select,
+  .filter-toggle,
+  .filter-chip {
+    min-height: 40px;
+  }
 }
 
 .filter-search input {
@@ -988,7 +1067,7 @@ a.button {
   outline-offset: 2px;
 }
 
-.filter-bar .board-filter-select {
+.filter-selects .board-filter-select {
   flex: 0 1 180px;
 }
 
