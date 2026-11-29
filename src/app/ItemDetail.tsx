@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'preact/hooks'
 import { KIND_LABEL, loadItem, type LoadedItem } from '../lib/detail'
-import { parseList } from '../lib/item'
+import { parseList, type ItemSection } from '../lib/item'
+import { EDITABLE_SECTIONS, isEditableSection, SECTION_ORDER } from '../lib/sections'
 import { STATUS_TITLES } from '../lib/board'
 import type { Project } from '../lib/projects'
 import { renderMarkdown } from '../ui/markdown'
 import { useHub } from './hub-context'
 import { routeHref } from './route'
 import { HeaderEditor } from './HeaderEditor'
+import { SectionEditor } from './SectionEditor'
 import { ItemActions } from './ItemActions'
 
 type Load =
@@ -84,6 +86,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
   const blocked = fields.blocked ?? ''
   const labels = parseList(fields.labels ?? '')
   const [editing, setEditing] = useState(false)
+  const [editingSection, setEditingSection] = useState<string | null>(null)
 
   return (
     <>
@@ -150,21 +153,85 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
 
       <ItemActions item={item} onSaved={onSaved} onReload={onReload} />
 
-      {sections.map((section) => (
-        <section key={section.title} class="detail-section">
-          <h3>{section.title}</h3>
-          {section.body.trim() ? (
-            <div
-              class="markdown"
-              // Obsah je vyčištěný přes DOMPurify v renderMarkdown().
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(section.body) }}
-            />
-          ) : (
-            <p class="muted">Prázdné.</p>
-          )}
-        </section>
+      {withEditableSections(item.kind, sections).map((section) => (
+        <DetailSection
+          key={section.title}
+          section={section}
+          editable={isEditableSection(item.kind, section.title)}
+          editing={editingSection === section.title}
+          onEdit={() => setEditingSection(section.title)}
+          onClose={() => setEditingSection(null)}
+          item={item}
+          onSaved={onSaved}
+          onReload={onReload}
+        />
       ))}
     </>
+  )
+}
+
+/**
+ * Sekce souboru doplněné o chybějící editovatelné sekce (prázdné), každou na místě
+ * podle pořadí šablony, aby šly vyplnit.
+ */
+function withEditableSections(kind: LoadedItem['kind'], sections: ItemSection[]): ItemSection[] {
+  const order = SECTION_ORDER[kind]
+  const result = [...sections]
+  for (const title of EDITABLE_SECTIONS[kind]) {
+    if (result.some((s) => s.title === title)) continue
+    const rank = order.indexOf(title)
+    const at = result.findIndex((s) => order.indexOf(s.title) > rank)
+    result.splice(at === -1 ? result.length : at, 0, { title, body: '' })
+  }
+  return result
+}
+
+interface DetailSectionProps {
+  section: ItemSection
+  editable: boolean
+  editing: boolean
+  onEdit: () => void
+  onClose: () => void
+  item: LoadedItem
+  onSaved: (item: LoadedItem) => void
+  onReload: () => Promise<void>
+}
+
+function DetailSection({
+  section,
+  editable,
+  editing,
+  onEdit,
+  onClose,
+  ...write
+}: DetailSectionProps) {
+  return (
+    <section class="detail-section">
+      <div class="detail-section-head">
+        <h3>{section.title}</h3>
+        {editable && !editing && (
+          <button
+            type="button"
+            class="button button-small"
+            aria-label={`Upravit ${section.title}`}
+            onClick={onEdit}
+          >
+            Upravit
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <SectionEditor {...write} title={section.title} body={section.body} onClose={onClose} />
+      ) : section.body.trim() ? (
+        <div
+          class="markdown"
+          // Obsah je vyčištěný přes DOMPurify v renderMarkdown().
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(section.body) }}
+        />
+      ) : (
+        <p class="muted">Prázdné.</p>
+      )}
+    </section>
   )
 }
 

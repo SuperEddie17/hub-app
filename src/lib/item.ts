@@ -181,6 +181,83 @@ export function setHeading(text: string, heading: string): string {
   return joinLines({ ...doc, trailingNewline: doc.trailingNewline || doc.lines.length === 1 })
 }
 
+const FENCE = /^\s*(```|~~~)/
+const isTopHeading = (line: string) => line.startsWith('# ') || line.startsWith('## ')
+
+/**
+ * Nastaví obsah sekce `## <title>`. Mění jen řádky mezi jejím nadpisem a dalším
+ * nadpisem `#`/`##` (mimo bloky kódu); za obsahem nechá jeden prázdný řádek před
+ * další sekcí. Chybějící sekci vloží před první existující sekci, která je v `order`
+ * až za ní (pořadí podle šablony), jinak na konec souboru.
+ *
+ * Obsah nesmí mít nadpis `#`/`##` ani neuzavřený blok kódu, rozbil by strukturu souboru.
+ */
+export function setSection(
+  text: string,
+  title: string,
+  body: string,
+  order: readonly string[] = [],
+): string {
+  const bodyLines = sectionBodyLines(body, title)
+  const doc = splitLines(text)
+  const { lines } = doc
+  const header = findHeader(lines)
+  const bodyStart = header ? header.end + 1 : 0
+
+  const headings: { index: number; section: string | null }[] = []
+  let inFence = false
+  for (let i = bodyStart; i < lines.length; i++) {
+    const line = lines[i]!
+    if (FENCE.test(line)) inFence = !inFence
+    if (inFence || !isTopHeading(line)) continue
+    headings.push({ index: i, section: line.startsWith('## ') ? line.slice(3).trim() : null })
+  }
+
+  const at = headings.findIndex((h) => h.section === title)
+  if (at !== -1) {
+    const start = headings[at]!.index + 1
+    const next = headings[at + 1]
+    const end = next ? next.index : lines.length
+    lines.splice(start, end - start, ...bodyLines, ...(next ? [''] : []))
+    return joinLines({ ...doc, trailingNewline: doc.trailingNewline || !next })
+  }
+
+  const rank = order.indexOf(title)
+  const before =
+    rank === -1
+      ? undefined
+      : headings.find((h) => h.section !== null && order.indexOf(h.section) > rank)
+  const block = [`## ${title}`, ...bodyLines]
+  if (before) {
+    lines.splice(before.index, 0, ...block, '')
+    return joinLines(doc)
+  }
+  while (lines.length && lines[lines.length - 1]!.trim() === '') lines.pop()
+  if (lines.length) lines.push('')
+  lines.push(...block)
+  return joinLines({ ...doc, trailingNewline: true })
+}
+
+function sectionBodyLines(body: string, title: string): string[] {
+  if (/[\r\n]/.test(title) || !title.trim()) {
+    throw new ItemFormatError('Název sekce musí být jeden neprázdný řádek')
+  }
+  const lines = body.split(/\r?\n/).map((line) => line.trimEnd())
+  while (lines.length && lines[0] === '') lines.shift()
+  while (lines.length && lines[lines.length - 1] === '') lines.pop()
+  let inFence = false
+  for (const line of lines) {
+    if (FENCE.test(line)) inFence = !inFence
+    else if (!inFence && isTopHeading(line)) {
+      throw new ItemFormatError(
+        `Text sekce ${title} nesmí obsahovat nadpis „${line.slice(0, 40)}“ (použij ### a níž).`,
+      )
+    }
+  }
+  if (inFence) throw new ItemFormatError(`Text sekce ${title} má neuzavřený blok kódu.`)
+  return lines
+}
+
 /**
  * Odstraní komentáře za hodnotami v hlavičce (`status: refinement   # refinement | todo`).
  * Šablony je mají jako nápovědu, položky v hubu ne.
