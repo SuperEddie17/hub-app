@@ -12,6 +12,7 @@ import { HeaderEditor } from './HeaderEditor'
 import { SectionEditor } from './SectionEditor'
 import { ItemActions } from './ItemActions'
 import { ItemChildren } from './ItemChildren'
+import { ItemTree } from './ItemTree'
 import { EpicChip } from './EpicChip'
 import { useHierarchy, type HierarchyLoad } from './use-hierarchy'
 import { assignEpicColors, epicColorOf } from '../lib/epic-color'
@@ -233,7 +234,10 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
       {pinned.map(renderSection)}
 
       {!isWorkItem(item.kind) && (
-        <ItemChildren slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
+        <>
+          <ItemChildren slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
+          <ItemTree slug={slug} id={item.id} load={hierarchy.load} />
+        </>
       )}
 
       {rest.map(renderSection)}
