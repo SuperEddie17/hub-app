@@ -7,6 +7,7 @@ export type Route =
   | { name: 'hierarchy'; slug: string }
   | { name: 'roadmap'; slug: string }
   | { name: 'epics'; slug: string }
+  | { name: 'bugs'; slug: string; parent?: string }
   | { name: 'item'; slug: string; id: string }
   | { name: 'new'; slug: string }
 
@@ -44,6 +45,12 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'p' && parts[2] === 'epics' && parts.length === 3) {
     return { name: 'epics', slug: parts[1]! }
   }
+  if (parts[0] === 'p' && parts[2] === 'bugs' && parts.length === 3) {
+    const parent = query.get('parent')
+    return parent && SEGMENT.test(parent)
+      ? { name: 'bugs', slug: parts[1]!, parent }
+      : { name: 'bugs', slug: parts[1]! }
+  }
   if (parts[0] === 'p' && parts[2] === 'new' && parts.length === 3) {
     return { name: 'new', slug: parts[1]! }
   }
@@ -65,6 +72,10 @@ export function routeHref(route: Route): string {
       return `#/p/${encodeURIComponent(route.slug)}/hierarchy`
     case 'epics':
       return `#/p/${encodeURIComponent(route.slug)}/epics`
+    case 'bugs': {
+      const base = `#/p/${encodeURIComponent(route.slug)}/bugs`
+      return route.parent ? `${base}?parent=${encodeURIComponent(route.parent)}` : base
+    }
     case 'roadmap':
       return `#/p/${encodeURIComponent(route.slug)}/roadmap`
     case 'item':

@@ -20,11 +20,12 @@ export const TEMPLATES_DIR = 'templates'
 /** Kolikrát se zkusí nové ID, když soubor se stejným ID mezitím vznikl. */
 export const MAX_CREATE_ATTEMPTS = 5
 
-const KINDS = ['task', 'story', 'epic'] as const satisfies readonly ItemKind[]
+const KINDS = ['task', 'bug', 'story', 'epic'] as const satisfies readonly ItemKind[]
 
 /** Pravidla rodiče z README hubu: Task pod Story nebo Epic, Story pod Epic, Epic bez rodiče. */
 const PARENT_KINDS: Record<ItemKind, readonly ItemKind[]> = {
   task: ['story', 'epic'],
+  bug: ['story', 'epic'],
   story: ['epic'],
   epic: [],
 }
@@ -104,19 +105,31 @@ export function fillTemplate(template: string, values: TemplateValues, kind: Ite
 
 const templateCache = new WeakMap<GitHubClient, Map<ItemKind, Promise<string>>>()
 
+/**
+ * Přečte šablonu typu. Bug má stejnou stavbu jako Task, takže když hub
+ * `templates/bug.md` nemá, použije se šablona Tasku.
+ */
+async function readTemplate(client: GitHubClient, kind: ItemKind): Promise<string> {
+  const missing = (error: unknown) => error instanceof GitHubError && error.kind === 'not-found'
+  try {
+    return (await client.readFile(templatePath(kind))).content
+  } catch (error) {
+    if (!missing(error)) throw error
+    if (kind === 'bug') return readTemplate(client, 'task')
+    throw new Error(`V hubu chybí šablona ${templatePath(kind)}.`)
+  }
+}
+
 /** Načte šablonu z hubu. V rámci přihlášení (klienta) se drží v paměti. */
 export function loadTemplate(client: GitHubClient, kind: ItemKind): Promise<string> {
   let cache = templateCache.get(client)
   if (!cache) templateCache.set(client, (cache = new Map()))
   let pending = cache.get(kind)
   if (!pending) {
-    pending = client.readFile(templatePath(kind)).then(
-      (file) => file.content,
+    pending = readTemplate(client, kind).then(
+      (content) => content,
       (error: unknown) => {
         cache.delete(kind)
-        if (error instanceof GitHubError && error.kind === 'not-found') {
-          throw new Error(`V hubu chybí šablona ${templatePath(kind)}.`)
-        }
         throw error
       },
     )
@@ -143,7 +156,7 @@ export async function loadTakenIds(client: GitHubClient, slug: string): Promise<
   return new Set(lists.flat())
 }
 
-const KIND_ORDER: Record<ItemKind, number> = { epic: 0, story: 1, task: 2 }
+const KIND_ORDER: Record<ItemKind, number> = { epic: 0, story: 1, task: 2, bug: 3 }
 
 /**
  * Možní rodiče pro položku typu `kind`: Story a Epicy projektu podle pravidel README,

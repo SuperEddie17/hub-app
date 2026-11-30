@@ -9,6 +9,7 @@ import type { AppliedTransition } from './workflow'
 /** Pořadí sekcí podle šablon v `templates/` hubu. */
 export const SECTION_ORDER: Record<ItemKind, readonly string[]> = {
   task: ['Popis', 'Acceptance Criteria', 'Implementation Plan', 'Result', 'Log'],
+  bug: ['Popis', 'Acceptance Criteria', 'Implementation Plan', 'Result', 'Log'],
   story: ['Popis', 'Acceptance Criteria', 'Log'],
   epic: ['Popis', 'Roadmap', 'Log'],
 }
@@ -19,6 +20,7 @@ export const SECTION_ORDER: Record<ItemKind, readonly string[]> = {
  */
 export const EDITABLE_SECTIONS: Record<ItemKind, readonly string[]> = {
   task: ['Popis', 'Acceptance Criteria'],
+  bug: ['Popis', 'Acceptance Criteria'],
   story: ['Popis', 'Acceptance Criteria'],
   epic: ['Popis', 'Roadmap'],
 }

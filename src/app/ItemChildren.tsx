@@ -1,5 +1,5 @@
 import { STATUS_TITLES } from '../lib/board'
-import { KIND_LABEL } from '../lib/detail'
+import { KindBadge } from '../ui/KindBadge'
 import { routeHref } from './route'
 import type { HierarchyLoad } from './use-hierarchy'
 
@@ -61,7 +61,7 @@ export function ItemChildren({ slug, id, load, onRetry }: ItemChildrenProps) {
             {node.children.map(({ item, progress: childProgress }) => (
               <li key={item.id} class="child" data-status={item.status}>
                 <a class="child-link" href={routeHref({ name: 'item', slug, id: item.id })}>
-                  <span class="badge">{KIND_LABEL[item.kind]}</span>
+                  <KindBadge kind={item.kind} />
                   <code class="child-id">{item.id}</code>
                   <span class="child-title">{item.title}</span>
                   <span class="child-meta">

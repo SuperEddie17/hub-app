@@ -41,6 +41,40 @@ function shape(nodes: TreeNode[]): unknown[] {
   return nodes.map((n) => (n.children.length ? [n.item.id, shape(n.children)] : n.item.id))
 }
 
+describe('Bug v hierarchii', () => {
+  it('je list pod Epicem nebo Story a počítá se do postupu', () => {
+    const h = buildHierarchy([
+      item('epic', 'e1'),
+      item('story', 's1', { parent: 'e1' }),
+      item('bug', 'b-story', { parent: 's1', status: 'done' }),
+      item('bug', 'b-epic', { parent: 'e1' }),
+      item('bug', 'b-free'),
+    ])
+    expect(shape(h.roots)).toEqual([['e1', [['s1', ['b-story']], 'b-epic']], 'b-free'])
+    expect(h.byId.get('e1')!.taskProgress).toEqual({ done: 1, total: 2 })
+    expect(h.byId.get('b-free')!.progress).toBeNull()
+    expect(tasksUnder(h, 'b-free')).toBeNull()
+  })
+
+  it('Bug pod Taskem nebo pod Bugem má neplatného rodiče', () => {
+    const h = buildHierarchy([
+      item('task', 't1'),
+      item('bug', 'b1'),
+      item('bug', 'b-under-task', { parent: 't1' }),
+      item('bug', 'b-under-bug', { parent: 'b1' }),
+    ])
+    expect(h.byId.get('b-under-task')!.parentIssue?.reason).toBe('wrong-kind')
+    expect(h.byId.get('b-under-bug')!.parentIssue?.reason).toBe('wrong-kind')
+  })
+
+  it('Bug se seskupí pod Story jako Task', () => {
+    const h = buildHierarchy([item('story', 's1'), item('bug', 'b1', { parent: 's1' })])
+    const { groups, rest } = groupByStory([item('bug', 'b1', { parent: 's1' })], h)
+    expect(groups.map((g) => [g.story.id, g.tasks.map((t) => t.id)])).toEqual([['s1', ['b1']]])
+    expect(rest).toEqual([])
+  })
+})
+
 describe('buildHierarchy', () => {
   it('sestaví Epic → Story → Task a položky bez rodiče dá na nejvyšší úroveň', () => {
     const h = buildHierarchy([
@@ -263,8 +297,9 @@ describe('loadHierarchyItems', () => {
       },
     } as unknown as GitHubClient
     const result = loadHierarchyItems(client, 'hub-app')
-    await vi.waitFor(() => expect(pending).toHaveLength(3))
+    await vi.waitFor(() => expect(pending).toHaveLength(4))
     expect(pending.sort()).toEqual([
+      'projects/hub-app/bugs',
       'projects/hub-app/epics',
       'projects/hub-app/stories',
       'projects/hub-app/tasks',

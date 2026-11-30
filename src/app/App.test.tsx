@@ -985,6 +985,7 @@ describe('App – přehled Epiců', () => {
     expect([...tabs.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Nástěnka',
       'Epicy',
+      'Bug board',
       'Hierarchie',
       'Roadmapa',
     ])
@@ -1986,5 +1987,83 @@ describe('App – rychlé zachycení nápadu', () => {
     start({ 'projects/hub-app/PROJECT.md': '---\ntitle: Hub App\nstatus: active\n---\n' })
     await screen.findByRole('list', { name: 'Nástěnka' })
     expect(screen.queryByLabelText('Nový nápad')).toBeNull()
+  })
+})
+
+describe('App – Bug board', () => {
+  const fm = (id: string, fields: string) => `---\nid: ${id}\n${fields}\n---\n`
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/epics/hub-eeeee.md': fm('hub-eeeee', 'title: Hierarchie\nstatus: todo'),
+    'projects/hub-app/tasks/hub-t0001.md': fm('hub-t0001', 'title: Obyčejný task\nstatus: todo'),
+    'projects/hub-app/bugs/hub-b0001.md': fm(
+      'hub-b0001',
+      'title: Padá export\nstatus: in-progress\npriority: high\nparent: hub-eeeee',
+    ),
+    'projects/hub-app/bugs/hub-b0002.md': fm('hub-b0002', 'title: Špatná barva\nstatus: todo'),
+    'projects/hub-app/bugs/hub-b0003.md': fm('hub-b0003', 'title: Zrušený bug\nstatus: cancelled'),
+  }
+
+  function start(hash: string, writes: WriteCall[] = []) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', `/${hash}`)
+    render(<App createClient={fakeClients(REPO, { ...FILES }, writes).createClient} />)
+  }
+  const cards = () =>
+    [...document.querySelectorAll('.card-task')].map((c) => c.getAttribute('data-id')).sort()
+
+  it('záložka Bug board vede na vlastní URL', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    const tabs = screen.getByRole('navigation', { name: 'Pohled na projekt' })
+    location.hash = within(tabs).getByRole('link', { name: 'Bug board' }).getAttribute('href')!
+    await screen.findByRole('list', { name: 'Bug board' })
+    expect(location.hash).toBe('#/p/hub-app/bugs')
+  })
+
+  it('je to kanban jen s Bugy ve sloupcích podle stavu, zrušené skryté', async () => {
+    start('#/p/hub-app/bugs')
+    await screen.findByRole('list', { name: 'Bug board' })
+    expect(cards()).toEqual(['hub-b0001', 'hub-b0002'])
+    expect(
+      within(screen.getByRole('listitem', { name: 'In Progress' })).getByText('Padá export'),
+    ).toBeTruthy()
+    expect(
+      within(screen.getByRole('listitem', { name: 'ToDo' })).getByText('Špatná barva'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('listitem', { name: 'Cancelled' })).toBeNull()
+  })
+
+  it('Bug má vlastní barvu a ikonu brouka a ukazuje rodiče', async () => {
+    start('#/p/hub-app/bugs')
+    await screen.findByRole('list', { name: 'Bug board' })
+    const card = document.querySelector('[data-id="hub-b0001"]')!
+    expect(card.className).toContain('card-bug')
+    expect(card.querySelector('.badge-bug .bug-icon')).toBeTruthy()
+    expect(card.textContent).toContain('Hierarchie')
+  })
+
+  it('nástěnka Tasků Bugy neukazuje', async () => {
+    start('#/p/hub-app')
+    await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(cards()).toEqual(['hub-t0001'])
+  })
+
+  it('Bug jde přesunout mezi sloupci stejně jako Task', async () => {
+    const writes: WriteCall[] = []
+    start('#/p/hub-app/bugs', writes)
+    await screen.findByRole('list', { name: 'Bug board' })
+    fireEvent.change(screen.getByLabelText('Přesunout kartu hub-b0002 do'), {
+      target: { value: 'in-progress' },
+    })
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]!.path).toBe('projects/hub-app/bugs/hub-b0002.md')
+    expect(writes[0]!.content).toContain('status: in-progress')
+  })
+
+  it('detail Bugu ukáže štítek Bug', async () => {
+    start('#/p/hub-app/item/hub-b0001')
+    expect(await screen.findByRole('heading', { name: 'Padá export' })).toBeTruthy()
+    expect(document.querySelector('.detail-kicker .badge-bug')?.textContent).toContain('Bug')
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { KIND_LABEL, loadItem, type LoadedItem } from '../lib/detail'
+import { isWorkItem, loadItem, type LoadedItem } from '../lib/detail'
+import { KindBadge } from '../ui/KindBadge'
 import { parseList, type ItemSection } from '../lib/item'
 import { EDITABLE_SECTIONS, isEditableSection, SECTION_ORDER } from '../lib/sections'
 import { STATUS_TITLES } from '../lib/board'
@@ -120,6 +121,7 @@ function DetailEpic({ load, id }: { load: HierarchyLoad; id: string }) {
 /** Sekce, které detail ukáže nahoře a zvýrazněné. */
 const PINNED_SECTIONS: Record<LoadedItem['kind'], readonly string[]> = {
   task: [],
+  bug: [],
   story: [],
   epic: ['Roadmap'],
 }
@@ -164,14 +166,14 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
     <>
       <header class="detail-head">
         <p class="detail-kicker">
-          <span class="badge">{KIND_LABEL[item.kind]}</span>
+          <KindBadge kind={item.kind} />
           <code>{item.id}</code>
           <DetailEpic load={hierarchy.load} id={item.id} />
         </p>
         <h2 class="detail-title">{title}</h2>
       </header>
 
-      {item.kind === 'task' && <StaleClaim item={item} />}
+      {isWorkItem(item.kind) && <StaleClaim item={item} />}
 
       {blocked && (
         <p class="alert alert-error detail-blocked">
@@ -230,7 +232,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
 
       {pinned.map(renderSection)}
 
-      {item.kind !== 'task' && (
+      {!isWorkItem(item.kind) && (
         <ItemChildren slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
       )}
 

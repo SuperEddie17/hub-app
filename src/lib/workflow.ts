@@ -2,7 +2,7 @@
  * Přechody mezi stavy, které aplikace nabízí Ownerovi. Pravidla odpovídají
  * workflow v README hubu (tabulka „Kdo do něj posouvá“).
  */
-import type { ItemKind } from './detail'
+import { isWorkItem, type ItemKind } from './detail'
 import { appendLog, parseItem, setField } from './item'
 
 export type TransitionKind = 'normal' | 'release' | 'rework' | 'cancel'
@@ -42,10 +42,10 @@ const TITLES: Record<string, string> = {
 /** Povolené přechody pro položku podle jejího typu a hlavičky. */
 export function allowedTransitions(kind: ItemKind, fields: Record<string, string>): Transition[] {
   const from = fields.status ?? ''
-  const targets = (kind === 'task' ? TASK : STORY_EPIC)[from] ?? []
+  const targets = (isWorkItem(kind) ? TASK : STORY_EPIC)[from] ?? []
   return targets
     .filter((to) => {
-      if (kind !== 'task' || to !== 'done') return true
+      if (!isWorkItem(kind) || to !== 'done') return true
       // Owner smí svůj vlastní task posunout z in-progress rovnou na done.
       if (from === 'in-progress') return fields.assignee === 'me'
       // Task bez kódu (bez PR) přeskočí testing.
@@ -59,10 +59,10 @@ function describe(kind: ItemKind, from: string, to: string): Transition {
   if (to === 'cancelled') {
     return { to, kind: 'cancel', label: 'Zrušit', requiresNote: true }
   }
-  if (kind === 'task' && from === 'in-progress' && to === 'todo') {
+  if (isWorkItem(kind) && from === 'in-progress' && to === 'todo') {
     return { to, kind: 'release', label: 'Uvolnit Claim → ToDo', requiresNote: false }
   }
-  if (kind === 'task' && (from === 'review' || from === 'testing') && to === 'in-progress') {
+  if (isWorkItem(kind) && (from === 'review' || from === 'testing') && to === 'in-progress') {
     return { to, kind: 'rework', label: 'Rework → In Progress', requiresNote: true }
   }
   return { to, kind: 'normal', label: `→ ${TITLES[to] ?? to}`, requiresNote: false }

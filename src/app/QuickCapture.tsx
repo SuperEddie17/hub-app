@@ -1,11 +1,14 @@
 import { useRef, useState } from 'preact/hooks'
 import { createItem, type CreatedItem, type ParentRef } from '../lib/create'
+import type { ItemKind } from '../lib/detail'
 import type { Project } from '../lib/projects'
 import { today } from '../lib/workflow'
 import { useHub } from './hub-context'
 
 export interface QuickCaptureProps {
   project: Project
+  /** Typ zakládané položky: Task (výchozí) nebo Bug na Bug boardu. */
+  kind?: ItemKind
   /** Rodič nového Tasku (aktivní filtr nástěnky), jinak bez rodiče. */
   parent?: ParentRef | null
   /** Založený Task, aby se jeho karta hned objevila na nástěnce. */
@@ -16,7 +19,12 @@ export interface QuickCaptureProps {
  * Rychlé zachycení nápadu (UC-03): název + Enter založí Task v `refinement`
  * jedním commitem. Pole zůstane aktivní pro další nápad.
  */
-export function QuickCapture({ project, parent = null, onCreated }: QuickCaptureProps) {
+export function QuickCapture({
+  project,
+  kind = 'task',
+  parent = null,
+  onCreated,
+}: QuickCaptureProps) {
   const { client } = useHub()
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -40,7 +48,7 @@ export function QuickCapture({ project, parent = null, onCreated }: QuickCapture
       const created = await createItem(
         client,
         project,
-        { kind: 'task', title: submitted, parent },
+        { kind, title: submitted, parent },
         { date: today() },
       )
       onCreated(created)

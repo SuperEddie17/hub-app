@@ -7,6 +7,30 @@ import templateEpic from './__fixtures__/template-epic.md?raw'
 const targets = (...args: Parameters<typeof allowedTransitions>) =>
   allowedTransitions(...args).map((t) => t.to)
 
+describe('allowedTransitions – Bug', () => {
+  it.each(['refinement', 'todo', 'in-progress', 'review', 'testing', 'done'])(
+    'Bug má ve stavu %s stejné přechody jako Task',
+    (status) => {
+      for (const extra of [
+        {},
+        { assignee: 'me' },
+        { pr: 'https://github.com/a/b/pull/1' },
+      ] as Record<string, string>[]) {
+        expect(allowedTransitions('bug', { status, ...extra })).toEqual(
+          allowedTransitions('task', { status, ...extra }),
+        )
+      }
+    },
+  )
+
+  it('označí uvolnění Claimu a rework', () => {
+    expect(allowedTransitions('bug', { status: 'in-progress' }).map((t) => t.kind)).toContain(
+      'release',
+    )
+    expect(allowedTransitions('bug', { status: 'testing' }).map((t) => t.kind)).toContain('rework')
+  })
+})
+
 describe('allowedTransitions – Task', () => {
   it.each([
     ['refinement', {}, ['todo', 'cancelled']],

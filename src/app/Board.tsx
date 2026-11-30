@@ -4,7 +4,8 @@ import { missingBeforeTodo, moveItem, moveTargets } from '../lib/move'
 import type { Transition } from '../lib/workflow'
 import { buildColumns, STATUS_TITLES } from '../lib/board'
 import type { CreatedItem } from '../lib/create'
-import { KIND_LABEL } from '../lib/detail'
+import { isWorkItem, KIND_LABEL } from '../lib/detail'
+import { KindBadge } from '../ui/KindBadge'
 import { assignEpicColors, epicColorOf, type EpicColor } from '../lib/epic-color'
 import {
   buildHierarchy,
@@ -36,9 +37,12 @@ export interface BoardProps {
   project: Project
   /** ID Epicu nebo Story z URL; nástěnka pak ukáže jen Tasky pod ním. */
   parent?: string
+  /** `bug` = Bug board: kanban jen s Bugy. Výchozí je nástěnka Tasků. */
+  kind?: 'task' | 'bug'
 }
 
-export function Board({ project, parent }: BoardProps) {
+export function Board({ project, parent, kind = 'task' }: BoardProps) {
+  const isBugBoard = kind === 'bug'
   const { client } = useHub()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [showCancelled, setShowCancelled] = useState(false)
@@ -75,7 +79,7 @@ export function Board({ project, parent }: BoardProps) {
             status: 'loaded',
             items: [
               ...current.items.filter((i) => i.id !== created.id),
-              toHierarchyItem('task', created.content, created.path, created.id),
+              toHierarchyItem(kind, created.content, created.path, created.id),
             ],
           }
         : current,
@@ -172,13 +176,13 @@ export function Board({ project, parent }: BoardProps) {
     hierarchy !== null &&
     parent !== undefined &&
     !noParent &&
-    (!filterNode || filterNode.item.kind === 'task')
+    (!filterNode || isWorkItem(filterNode.item.kind))
   const scoped = useMemo(() => {
     if (!hierarchy) return null
     if (parent === undefined) return [...hierarchy.byId.values()].map((n) => n.item)
     if (noParent) return itemsWithoutParent(hierarchy)
     const node = hierarchy.byId.get(parent)
-    return node && node.item.kind !== 'task' ? descendantItems(node) : []
+    return node && !isWorkItem(node.item.kind) ? descendantItems(node) : []
   }, [hierarchy, parent, noParent])
 
   const tasks = useMemo(() => (hierarchy ? allTasks(hierarchy) : []), [hierarchy])
@@ -188,13 +192,19 @@ export function Board({ project, parent }: BoardProps) {
 
   const columns = useMemo(() => {
     if (!hierarchy) return []
-    const shown = (scoped ?? []).filter((i) => showGrouping || i.kind === 'task')
+    const shown = (scoped ?? []).filter((i) =>
+      isBugBoard ? i.kind === 'bug' : i.kind === 'task' || showGrouping,
+    )
     return buildColumns(shown, { showCancelled })
-  }, [hierarchy, scoped, showGrouping, showCancelled])
+  }, [hierarchy, scoped, showGrouping, showCancelled, isBugBoard])
 
   const setFilter = (id: string) =>
-    navigate({ name: 'board', slug: project.slug, ...(id ? { parent: id } : {}) })
-  const clearHref = routeHref({ name: 'board', slug: project.slug })
+    navigate({
+      name: isBugBoard ? 'bugs' : 'board',
+      slug: project.slug,
+      ...(id ? { parent: id } : {}),
+    })
+  const clearHref = routeHref({ name: isBugBoard ? 'bugs' : 'board', slug: project.slug })
   const captureParent =
     filterNode && !unknownFilter ? { id: filterNode.item.id, kind: filterNode.item.kind } : null
 
@@ -204,22 +214,26 @@ export function Board({ project, parent }: BoardProps) {
         {hierarchy && (
           <ParentFilter hierarchy={hierarchy} value={parent ?? ''} onChange={setFilter} />
         )}
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={showGrouping}
-            onChange={(e) => setShowGrouping(e.currentTarget.checked)}
-          />
-          <span>Zobrazit Epicy a Story</span>
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={groupStories}
-            onChange={(e) => setGroupStories(e.currentTarget.checked)}
-          />
-          <span>Seskupit podle Story</span>
-        </label>
+        {!isBugBoard && (
+          <>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={showGrouping}
+                onChange={(e) => setShowGrouping(e.currentTarget.checked)}
+              />
+              <span>Zobrazit Epicy a Story</span>
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={groupStories}
+                onChange={(e) => setGroupStories(e.currentTarget.checked)}
+              />
+              <span>Seskupit podle Story</span>
+            </label>
+          </>
+        )}
         <label class="check">
           <input
             type="checkbox"
@@ -294,11 +308,15 @@ export function Board({ project, parent }: BoardProps) {
         />
       )}
 
-      {load.status === 'loading' && <p class="muted">Načítám tasky…</p>}
+      {load.status === 'loading' && (
+        <p class="muted">{isBugBoard ? 'Načítám bugy…' : 'Načítám tasky…'}</p>
+      )}
 
       {load.status === 'error' && (
         <div class="alert alert-error" role="alert">
-          <p>Tasky se nepodařilo načíst. {load.message}</p>
+          <p>
+            {isBugBoard ? 'Bugy' : 'Tasky'} se nepodařilo načíst. {load.message}
+          </p>
           <button type="button" class="button" onClick={() => setAttempt((n) => n + 1)}>
             Zkusit znovu
           </button>
@@ -306,7 +324,7 @@ export function Board({ project, parent }: BoardProps) {
       )}
 
       {hierarchy && (
-        <div class="board" role="list" aria-label="Nástěnka">
+        <div class="board" role="list" aria-label={isBugBoard ? 'Bug board' : 'Nástěnka'}>
           {columns.map((column) => (
             <section
               key={column.status}
@@ -320,14 +338,19 @@ export function Board({ project, parent }: BoardProps) {
                 <span class="column-count">{column.tasks.length}</span>
               </h3>
               {column.status === 'refinement' && project.key && (
-                <QuickCapture project={project} parent={captureParent} onCreated={addCreated} />
+                <QuickCapture
+                  project={project}
+                  kind={kind}
+                  parent={captureParent}
+                  onCreated={addCreated}
+                />
               )}
               <ColumnCards
                 tasks={column.tasks}
                 hierarchy={hierarchy}
                 colors={colors}
                 slug={project.slug}
-                grouped={groupStories}
+                grouped={groupStories && !isBugBoard}
                 renderCard={(task, inGroup) => (
                   <Card
                     key={task.id}
@@ -399,7 +422,7 @@ function ColumnCards({ tasks, hierarchy, colors, slug, grouped, renderCard }: Co
 }
 
 function allTasks(hierarchy: Hierarchy): HierarchyItem[] {
-  return [...hierarchy.byId.values()].map((n) => n.item).filter((i) => i.kind === 'task')
+  return [...hierarchy.byId.values()].map((n) => n.item).filter((i) => isWorkItem(i.kind))
 }
 
 interface ParentFilterProps {
@@ -449,9 +472,10 @@ function Card({ task, hierarchy, colors, slug, inGroup, idle, busy, onMove }: Ca
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
   const issue = node?.item === task ? node.parentIssue : null
   const epic = node?.item === task ? epicColorOf(hierarchy, colors, task.id) : null
-  const grouping = task.kind !== 'task'
+  const grouping = !isWorkItem(task.kind)
   const classes = [
     'card-task',
+    task.kind === 'bug' && 'card-bug',
     blocked && 'card-blocked',
     idle !== null && 'card-stale',
     epic && `card-epic epic-${epic.color}`,
@@ -463,7 +487,7 @@ function Card({ task, hierarchy, colors, slug, inGroup, idle, busy, onMove }: Ca
       <a class="card-link" href={routeHref({ name: 'item', slug, id: task.id })}>
         <div class="card-head">
           <span class="card-id-line">
-            {grouping && <span class="badge">{KIND_LABEL[task.kind]}</span>}
+            {(grouping || task.kind === 'bug') && <KindBadge kind={task.kind} />}
             <code class="card-id">{task.id}</code>
           </span>
           <span class={`priority priority-${task.priority}`}>{task.priority}</span>

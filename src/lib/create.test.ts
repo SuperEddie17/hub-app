@@ -194,6 +194,61 @@ describe('pravidla rodiče', () => {
   })
 })
 
+describe('Bug', () => {
+  it('smí být pod Story nebo Epicem, ne pod Taskem ani Bugem', () => {
+    expect(allowedParentKinds('bug')).toEqual(['story', 'epic'])
+    expect(canHaveParent('bug', 'epic')).toBe(true)
+    expect(canHaveParent('bug', 'story')).toBe(true)
+    expect(canHaveParent('bug', 'task')).toBe(false)
+    expect(canHaveParent('bug', 'bug')).toBe(false)
+    expect(canHaveParent('task', 'bug')).toBe(false)
+  })
+
+  it('založí se do bugs/ podle šablony Tasku, když hub šablonu bug.md nemá', async () => {
+    const { client, writes } = hub({
+      'projects/hub-app/epics/hub-eeeee.md': item('hub-eeeee', 'Epic'),
+    })
+    const created = await createItem(
+      client,
+      PROJECT,
+      { kind: 'bug', title: 'Padá export', parent: { id: 'hub-eeeee', kind: 'epic' } },
+      { date: '2026-11-30', generateId: () => 'hub-b0001' },
+    )
+    expect(created.path).toBe('projects/hub-app/bugs/hub-b0001.md')
+    expect(writes[0]).toMatchObject({ sha: null, message: 'hub-b0001: založeno' })
+    expect(parseItem(created.content).fields).toMatchObject({
+      id: 'hub-b0001',
+      status: 'refinement',
+      parent: 'hub-eeeee',
+    })
+  })
+
+  it('preferuje templates/bug.md, když v hubu je', async () => {
+    const { client } = hub({
+      'templates/bug.md': templateTask.replace('## Popis', '## Popis\nKroky k reprodukci'),
+    })
+    const created = await createItem(
+      client,
+      PROJECT,
+      { kind: 'bug', title: 'X' },
+      { date: '2026-11-30', generateId: () => 'hub-b0002' },
+    )
+    expect(created.content).toContain('Kroky k reprodukci')
+  })
+
+  it('Bug pod Taskem je odmítnutý', async () => {
+    const { client } = hub()
+    await expect(
+      createItem(
+        client,
+        PROJECT,
+        { kind: 'bug', title: 'X', parent: { id: 'hub-ttttt', kind: 'task' } },
+        { date: '2026-11-30' },
+      ),
+    ).rejects.toThrow(/nemůže patřit pod/)
+  })
+})
+
 describe('createItem', () => {
   const options = (...ids: string[]) => ({
     date: '2026-11-30',
