@@ -438,6 +438,9 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
   it('karta ukazuje Epic a přímého rodiče v jednom řádku, neplatný rodič je označený', async () => {
     start('#/p/hub-app')
     await screen.findByRole('list', { name: 'Nástěnka' })
+    // Seskupení podle Story je ve výchozím stavu zapnuté, Story nese hlavička skupiny.
+    expect(card('hub-t0002')!.querySelector('.card-parent')!.textContent).toBe('Epic: Hierarchie')
+    fireEvent.click(screen.getByLabelText('Seskupit podle Story'))
     const underStory = card('hub-t0002')!.querySelectorAll('.card-parent')
     expect(underStory).toHaveLength(1)
     expect(underStory[0]!.textContent).toBe('Epic: Hierarchie· Story Procházení')
@@ -446,6 +449,78 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
     const lost = card('hub-t0005')!.querySelector('.card-parent')!
     expect(lost.className).toContain('card-parent-invalid')
     expect(lost.textContent).toContain('hub-nikde')
+  })
+
+  describe('seskupení podle Story', () => {
+    const groups = (column: string) =>
+      [...document.querySelectorAll(`[data-status="${column}"] .story-group`)].map((g) => ({
+        story: g.getAttribute('data-story'),
+        head: g.querySelector('.story-group-head')!.textContent,
+        cards: [...g.querySelectorAll('.card-task')].map((c) => c.getAttribute('data-id')),
+      }))
+    const loose = (column: string) =>
+      [
+        ...document.querySelectorAll(
+          `[data-status="${column}"] .cards:not(.story-group-cards) > .card-task`,
+        ),
+      ].map((c) => c.getAttribute('data-id'))
+
+    it('Tasky Story jsou pod její hlavičkou, ostatní karty mimo skupinu', async () => {
+      start('#/p/hub-app')
+      await screen.findByRole('list', { name: 'Nástěnka' })
+      expect(groups('todo')).toEqual([
+        { story: 'hub-sssss', head: 'StoryToDoProcházení', cards: ['hub-t0002'] },
+      ])
+      expect(loose('todo')).toEqual(['hub-t0003', 'hub-t0004', 'hub-t0005'])
+      const head = document.querySelector('[data-story="hub-sssss"] .story-group-head')!
+      expect(head.getAttribute('href')).toBe('#/p/hub-app/item/hub-sssss')
+    })
+
+    it('hlavička Story se zopakuje v každém sloupci, kde má Story task', async () => {
+      start('#/p/hub-app')
+      await screen.findByRole('list', { name: 'Nástěnka' })
+      expect(groups('done').map((g) => [g.story, g.cards])).toEqual([['hub-sssss', ['hub-t0001']]])
+      expect(groups('todo').map((g) => g.story)).toEqual(['hub-sssss'])
+      fireEvent.click(screen.getByLabelText('Zobrazit zrušené'))
+      await waitFor(() =>
+        expect(groups('cancelled').map((g) => [g.story, g.cards])).toEqual([
+          ['hub-sssss', ['hub-t0006']],
+        ]),
+      )
+    })
+
+    it('počet ve sloupci je počet tasků, ne hlaviček', async () => {
+      start('#/p/hub-app')
+      await screen.findByRole('list', { name: 'Nástěnka' })
+      const count = (status: string) =>
+        document.querySelector(`[data-status="${status}"] .column-count`)!.textContent
+      expect(count('todo')).toBe('4')
+      expect(count('done')).toBe('1')
+    })
+
+    it('přepínač vypne seskupení a vrátí plochý seznam s řádkem Story na kartě', async () => {
+      start('#/p/hub-app')
+      await screen.findByRole('list', { name: 'Nástěnka' })
+      const toggle = screen.getByLabelText('Seskupit podle Story') as HTMLInputElement
+      expect(toggle.checked).toBe(true)
+      fireEvent.click(toggle)
+      await waitFor(() => expect(document.querySelector('.story-group')).toBeNull())
+      expect(loose('todo')).toEqual(['hub-t0002', 'hub-t0003', 'hub-t0004', 'hub-t0005'])
+    })
+
+    it('funguje s filtrem Story i se zobrazenými kartami Story', async () => {
+      start('#/p/hub-app?parent=hub-sssss')
+      await screen.findByRole('list', { name: 'Nástěnka' })
+      await waitFor(() => expect(shown()).toEqual(['hub-t0001', 'hub-t0002']))
+      expect(groups('todo')).toHaveLength(1)
+      location.hash = '#/p/hub-app'
+      await waitFor(() => expect(shown()).toHaveLength(5))
+      fireEvent.click(screen.getByLabelText('Zobrazit Epicy a Story'))
+      await waitFor(() => expect(card('hub-sssss')).not.toBeNull())
+      // Karta Story zůstává mimo skupinu, skupina drží jen její Tasky.
+      expect(loose('todo')).toContain('hub-sssss')
+      expect(groups('todo')[0]!.cards).toEqual(['hub-t0002'])
+    })
   })
 
   it('filtr Epicem ukáže i Tasky jeho Story, zapíše se do URL a jde zrušit', async () => {

@@ -6,6 +6,7 @@ import {
   descendantTasks,
   epicOf,
   filterTree,
+  groupByStory,
   loadHierarchy,
   loadHierarchyItems,
   parentOptions,
@@ -279,5 +280,40 @@ describe('loadHierarchyItems', () => {
       },
     } as unknown as GitHubClient
     await expect(loadHierarchyItems(client, 'x')).rejects.toMatchObject({ kind: 'network' })
+  })
+})
+
+describe('groupByStory', () => {
+  const hierarchy = buildHierarchy([
+    item('epic', 'hub-e1'),
+    item('story', 'hub-s1', { parent: 'hub-e1' }),
+    item('story', 'hub-s2'),
+    item('task', 'hub-t1', { parent: 'hub-s2' }),
+    item('task', 'hub-t2', { parent: 'hub-s1' }),
+    item('task', 'hub-t3', { parent: 'hub-s2' }),
+    item('task', 'hub-t4', { parent: 'hub-e1' }),
+    item('task', 'hub-t5'),
+    item('task', 'hub-t6', { parent: 'hub-nikde' }),
+  ])
+  const pick = (...ids: string[]) => ids.map((id) => hierarchy.byId.get(id)!.item)
+
+  it('seskupí Tasky podle Story v pořadí prvního výskytu a drží pořadí uvnitř', () => {
+    const { groups, rest } = groupByStory(pick('hub-t3', 'hub-t2', 'hub-t1'), hierarchy)
+    expect(groups.map((g) => [g.story.id, g.tasks.map((t) => t.id)])).toEqual([
+      ['hub-s2', ['hub-t3', 'hub-t1']],
+      ['hub-s1', ['hub-t2']],
+    ])
+    expect(rest).toEqual([])
+  })
+
+  it('Task bez Story, pod Epicem nebo s neplatným rodičem, Epic i Story zůstanou mimo skupiny', () => {
+    const items = pick('hub-t4', 'hub-t5', 'hub-t6', 'hub-e1', 'hub-s1', 'hub-t2')
+    const { groups, rest } = groupByStory(items, hierarchy)
+    expect(groups.map((g) => g.story.id)).toEqual(['hub-s1'])
+    expect(rest.map((i) => i.id)).toEqual(['hub-t4', 'hub-t5', 'hub-t6', 'hub-e1', 'hub-s1'])
+  })
+
+  it('prázdný vstup nedá žádné skupiny', () => {
+    expect(groupByStory([], hierarchy)).toEqual({ groups: [], rest: [] })
   })
 })
