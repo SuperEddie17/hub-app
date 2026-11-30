@@ -302,6 +302,25 @@ describe('App – filtry a hledání na nástěnce', () => {
     )
   })
 
+  it('aktivní filtry jsou čipy a každý jde zrušit klepnutím', async () => {
+    await openBoard('#/p/hub-app?priority=low&label=ui')
+    expect(screen.getByRole('button', { name: 'Filtry (2)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Zrušit filtr Priorita: low' }))
+    await waitFor(() => expect(cards()).toEqual(['hub-aaaaa', 'hub-bbbbb']))
+    expect(location.hash).toBe('#/p/hub-app?label=ui')
+    expect(screen.queryByRole('button', { name: 'Zrušit filtr Priorita: low' })).toBeNull()
+  })
+
+  it('tlačítko Filtry jen rozbalí výběry a nemění URL', async () => {
+    await openBoard('#/p/hub-app?priority=low')
+    const toggle = screen.getByRole('button', { name: 'Filtry (1)' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById('filter-selects')!.className).toContain('filter-selects-open')
+    expect(location.hash).toBe('#/p/hub-app?priority=low')
+  })
+
   it('psaní hledání nepřidává záznamy do historie', async () => {
     await openBoard()
     const before = history.length
