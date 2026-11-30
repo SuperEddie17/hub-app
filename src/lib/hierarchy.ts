@@ -285,3 +285,27 @@ export function filterTree(nodes: TreeNode[], options: { hideClosed: boolean }):
     return [{ ...node, children }]
   })
 }
+
+/**
+ * Podstrom Epicu nebo Story pro sekci Strom v detailu: přímé děti uzlu (Story
+ * s jejich Tasky/Bugy, Tasky/Bugy přímo pod Epicem), každý uzel s postupem svých
+ * přímých dětí bez zrušených. Se `hideCancelled` vynechá zrušené uzly i s jejich
+ * podstromem; postup se tím nemění. Pro neznámé ID nebo Task/Bug vrátí `[]`.
+ * Původní strom se nemění.
+ */
+export function subtree(
+  hierarchy: Hierarchy,
+  id: string,
+  options: { hideCancelled: boolean },
+): TreeNode[] {
+  const node = hierarchy.byId.get(id)
+  if (!node || isWorkItem(node.item.kind)) return []
+  return dropCancelled(node.children, options.hideCancelled)
+}
+
+function dropCancelled(nodes: TreeNode[], hide: boolean): TreeNode[] {
+  if (!hide) return nodes
+  return nodes
+    .filter((n) => n.item.status !== 'cancelled')
+    .map((n) => ({ ...n, children: dropCancelled(n.children, hide) }))
+}

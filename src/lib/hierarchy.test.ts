@@ -10,6 +10,7 @@ import {
   loadHierarchy,
   loadHierarchyItems,
   parentOptions,
+  subtree,
   tasksUnder,
   type HierarchyItem,
   type TreeNode,
@@ -350,5 +351,49 @@ describe('groupByStory', () => {
 
   it('prázdný vstup nedá žádné skupiny', () => {
     expect(groupByStory([], hierarchy)).toEqual({ groups: [], rest: [] })
+  })
+})
+
+describe('subtree', () => {
+  const h = buildHierarchy([
+    item('epic', 'e'),
+    item('story', 's1', { parent: 'e' }),
+    item('story', 's2', { parent: 'e', status: 'cancelled' }),
+    item('task', 't1', { parent: 's1', status: 'done' }),
+    item('bug', 'b1', { parent: 's1' }),
+    item('task', 't2', { parent: 's1', status: 'cancelled' }),
+    item('task', 't3', { parent: 's2' }),
+    item('task', 't4', { parent: 'e' }),
+  ])
+
+  it('Epic: Story s Tasky/Bugy a Tasky přímo pod Epicem', () => {
+    expect(shape(subtree(h, 'e', { hideCancelled: false }))).toEqual([
+      ['s1', ['t1', 't2', 'b1']],
+      ['s2', ['t3']],
+      't4',
+    ])
+  })
+
+  it('Story: její Tasky/Bugy', () => {
+    expect(shape(subtree(h, 's1', { hideCancelled: false }))).toEqual(['t1', 't2', 'b1'])
+  })
+
+  it('uzel nese postup přímých dětí bez zrušených', () => {
+    const s1 = subtree(h, 'e', { hideCancelled: false })[0]
+    expect(s1.item.id).toBe('s1')
+    expect(s1.progress).toEqual({ done: 1, total: 2 })
+  })
+
+  it('hideCancelled vynechá zrušené i s podstromem a nemění postup', () => {
+    const nodes = subtree(h, 'e', { hideCancelled: true })
+    expect(shape(nodes)).toEqual([['s1', ['t1', 'b1']], 't4'])
+    expect(nodes[0].progress).toEqual({ done: 1, total: 2 })
+    expect(shape(subtree(h, 'e', { hideCancelled: false }))).toHaveLength(3)
+  })
+
+  it('neznámé ID, Task a Bug vrátí prázdný výsledek', () => {
+    for (const id of ['nope', 't1', 'b1']) {
+      expect(subtree(h, id, { hideCancelled: false })).toEqual([])
+    }
   })
 })
