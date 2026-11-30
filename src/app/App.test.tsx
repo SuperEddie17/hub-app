@@ -657,6 +657,92 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
     expect(progress.getAttribute('aria-valuemax')).toBe('2')
   })
 
+  it('detail Epicu ukáže strom: Story s odsazenými Tasky a přímé Tasky', async () => {
+    start('#/p/hub-app/item/hub-eeeee')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() =>
+      expect(section.querySelectorAll('.item-tree-node').length).toBeGreaterThan(2),
+    )
+    const nested = section.querySelector('.item-tree-nested')!
+    expect(nested.closest('[data-kind="story"]')!.querySelector('code')!.textContent).toBe(
+      'hub-sssss',
+    )
+    const hrefs = (el: Element) =>
+      [...el.querySelectorAll('.item-tree-link')].map((a) => a.getAttribute('href'))
+    expect(hrefs(section)).toContain('#/p/hub-app/item/hub-t0003')
+    expect(hrefs(nested).length).toBe(2)
+    expect(section.textContent).toContain('1/2')
+  })
+
+  it('Story ve stromu jde sbalit a rozbalit', async () => {
+    start('#/p/hub-app/item/hub-eeeee')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    const toggle = await within(section).findByRole('button', { name: 'Sbalit hub-sssss' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle)
+    expect(section.querySelector('.item-tree-nested')).toBeNull()
+    fireEvent.click(within(section).getByRole('button', { name: 'Rozbalit hub-sssss' }))
+    expect(section.querySelector('.item-tree-nested')).not.toBeNull()
+  })
+
+  it('detail Story ukáže strom svých Tasků bez zrušených', async () => {
+    start('#/p/hub-app/item/hub-sssss')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() => expect(section.querySelectorAll('.item-tree-node')).toHaveLength(2))
+    expect(section.querySelector('[data-status="cancelled"]')).toBeNull()
+  })
+
+  it('zrušené položky ve stromu jsou skryté, přepínač je ukáže odlišené bez vlivu na postup', async () => {
+    start('#/p/hub-app/item/hub-sssss')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() => expect(section.querySelectorAll('.item-tree-node')).toHaveLength(2))
+    fireEvent.click(within(section).getByLabelText('Zobrazit zrušené'))
+    const cancelled = section.querySelector('[data-status="cancelled"]')
+    expect(cancelled).not.toBeNull()
+    expect(section.querySelectorAll('.item-tree-node')).toHaveLength(3)
+    cleanup()
+    start('#/p/hub-app/item/hub-eeeee')
+    const epic = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() => expect(epic.textContent).toContain('1/2'))
+    fireEvent.click(within(epic).getByLabelText('Zobrazit zrušené'))
+    expect(epic.textContent).toContain('1/2')
+  })
+
+  it('chyba načtení stromu ukáže zprávu a Zkusit znovu, detail zůstane funkční', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app/item/hub-eeeee')
+    const base = fakeClients(REPO, { ...FILES })
+    let failing = true
+    const createClient: typeof base.createClient = (session) => {
+      const client = base.createClient(session)
+      const listDir = client.listDir.bind(client)
+      client.listDir = async (path: string) => {
+        if (failing && path.endsWith('/tasks')) throw new Error('síť spadla')
+        return listDir(path)
+      }
+      return client
+    }
+    render(<App createClient={createClient} />)
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    expect((await within(section).findByRole('alert')).textContent).toContain('síť spadla')
+    expect(screen.getByRole('heading', { name: 'Hierarchie', level: 2 })).toBeTruthy()
+    failing = false
+    fireEvent.click(within(section).getByRole('button', { name: 'Zkusit znovu' }))
+    await waitFor(() =>
+      expect(section.querySelectorAll('.item-tree-node').length).toBeGreaterThan(0),
+    )
+  })
+
+  it('prázdný strom to řekne, detail Tasku strom nemá', async () => {
+    start('#/p/hub-app/item/hub-ooooo')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    expect(await within(section).findByText(/Strom je prázdný/)).toBeTruthy()
+    cleanup()
+    start('#/p/hub-app/item/hub-t0002')
+    await screen.findByRole('heading', { name: 'Karta', level: 2 })
+    expect(screen.queryByRole('region', { name: 'Strom' })).toBeNull()
+  })
+
   it('Story bez dětí to řekne a detail Tasku děti nemá', async () => {
     start('#/p/hub-app/item/hub-ooooo')
     const section = await screen.findByRole('region', { name: 'Děti' })
@@ -844,7 +930,7 @@ Druhá fáze.
     const order = [...document.querySelectorAll('.detail-section')].map(
       (el) => el.querySelector('h3')!.textContent,
     )
-    expect(order).toEqual(['Roadmap', 'Děti', 'Popis', 'Log'])
+    expect(order).toEqual(['Roadmap', 'Děti', 'Strom', 'Popis', 'Log'])
     expect(screen.getByRole('button', { name: 'Upravit Roadmap' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Popis' }).className).not.toContain('highlight')
   })
