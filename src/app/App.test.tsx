@@ -232,6 +232,86 @@ describe('App – nástěnka', () => {
   })
 })
 
+describe('App – filtry a hledání na nástěnce', () => {
+  const FILES: HubFiles = {
+    'projects/hub-app/PROJECT.md': '---\nkey: hub\ntitle: Hub App\nstatus: active\n---\n',
+    'projects/hub-app/tasks/hub-aaaaa.md':
+      '---\nid: hub-aaaaa\ntitle: Přihlášení\nstatus: todo\npriority: high\nassignee: agent:claude-code\nlabels: [ui]\n---\n',
+    'projects/hub-app/tasks/hub-bbbbb.md':
+      '---\nid: hub-bbbbb\ntitle: Kanban\nstatus: todo\npriority: low\nassignee: me\nlabels: [api, ui]\n---\n',
+    'projects/hub-app/tasks/hub-ccccc.md':
+      '---\nid: hub-ccccc\ntitle: Úklid\nstatus: done\npriority: low\nlabels: []\n---\n',
+  }
+
+  async function openBoard(hash = '') {
+    history.replaceState(null, '', `/${hash}`)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    localStorage.setItem(PROJECT_KEY, 'hub-app')
+    render(<App createClient={fakeClients(REPO, FILES).createClient} />)
+    await screen.findByRole('list', { name: 'Nástěnka' })
+  }
+
+  const column = (name: string) => screen.getByRole('listitem', { name })
+  const count = (name: string) => column(name).querySelector('.column-count')!.textContent
+  const cards = () =>
+    [...document.querySelectorAll('.card-task')].map((c) => c.getAttribute('data-id'))
+
+  it('filtr podle priority nechá jen odpovídající karty a upraví počty', async () => {
+    await openBoard()
+    fireEvent.change(screen.getByLabelText('Filtr: Priorita'), { target: { value: 'low' } })
+    await waitFor(() => expect(cards()).toEqual(['hub-bbbbb', 'hub-ccccc']))
+    expect(count('ToDo')).toBe('1')
+    expect(count('Done')).toBe('1')
+    expect(location.hash).toBe('#/p/hub-app?priority=low')
+  })
+
+  it('kombinuje label, assignee a hledání bez ohledu na diakritiku', async () => {
+    await openBoard()
+    fireEvent.change(screen.getByLabelText('Filtr: Label'), { target: { value: 'ui' } })
+    await waitFor(() => expect(cards()).toEqual(['hub-aaaaa', 'hub-bbbbb']))
+    fireEvent.input(screen.getByLabelText('Hledat podle názvu nebo ID'), {
+      target: { value: 'prihlaseni' },
+    })
+    await waitFor(() => expect(cards()).toEqual(['hub-aaaaa']))
+    fireEvent.change(screen.getByLabelText('Filtr: Assignee'), { target: { value: 'me' } })
+    await waitFor(() => expect(screen.getByText('Žádná karta neodpovídá filtrům.')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Zrušit filtry' }))
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    expect(location.hash).toBe('#/p/hub-app')
+  })
+
+  it('nepřiřazené karty jdou najít a hledání funguje podle ID', async () => {
+    await openBoard()
+    fireEvent.change(screen.getByLabelText('Filtr: Assignee'), { target: { value: 'none' } })
+    await waitFor(() => expect(cards()).toEqual(['hub-ccccc']))
+    fireEvent.change(screen.getByLabelText('Filtr: Assignee'), { target: { value: '' } })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    fireEvent.input(screen.getByLabelText('Hledat podle názvu nebo ID'), {
+      target: { value: 'HUB-BBBBB' },
+    })
+    await waitFor(() => expect(cards()).toEqual(['hub-bbbbb']))
+  })
+
+  it('filtry z URL se použijí hned po načtení a ukážou se v ovládání', async () => {
+    await openBoard('#/p/hub-app?priority=low&label=ui&q=kan')
+    expect(cards()).toEqual(['hub-bbbbb'])
+    expect((screen.getByLabelText('Filtr: Priorita') as HTMLSelectElement).value).toBe('low')
+    expect((screen.getByLabelText('Filtr: Label') as HTMLSelectElement).value).toBe('ui')
+    expect((screen.getByLabelText('Hledat podle názvu nebo ID') as HTMLInputElement).value).toBe(
+      'kan',
+    )
+  })
+
+  it('psaní hledání nepřidává záznamy do historie', async () => {
+    await openBoard()
+    const before = history.length
+    const input = screen.getByLabelText('Hledat podle názvu nebo ID')
+    for (const value of ['k', 'ka', 'kan']) fireEvent.input(input, { target: { value } })
+    await waitFor(() => expect(cards()).toEqual(['hub-bbbbb']))
+    expect(history.length).toBe(before)
+  })
+})
+
 describe('App – přesun karty z nabídky', () => {
   const READY = '\n# T\n\n## Popis\nText.\n\n## Acceptance Criteria\n- [ ] Bod\n\n## Log\n- x\n'
   const make = (): HubFiles => ({

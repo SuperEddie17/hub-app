@@ -158,7 +158,7 @@ export function Workspace() {
       {route.name === 'epics' && <EpicOverview key={project.slug} project={project} />}
       {route.name === 'roadmap' && <Roadmap key={project.slug} project={project} />}
       {route.name === 'board' && (
-        <Board key={project.slug} project={project} parent={route.parent} />
+        <Board key={project.slug} project={project} parent={route.parent} filters={route.filters} />
       )}
     </section>
   )

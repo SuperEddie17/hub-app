@@ -3,6 +3,13 @@ import { isConflict } from '../lib/github'
 import { missingBeforeTodo, moveItem, moveTargets } from '../lib/move'
 import type { Transition } from '../lib/workflow'
 import { buildColumns, STATUS_TITLES } from '../lib/board'
+import {
+  activeFilterCount,
+  applyFilters,
+  EMPTY_FILTERS,
+  NO_ASSIGNEE,
+  type BoardFilters,
+} from '../lib/board-filter'
 import type { CreatedItem } from '../lib/create'
 import { KIND_LABEL } from '../lib/detail'
 import { assignEpicColors, epicColorOf, type EpicColor } from '../lib/epic-color'
@@ -35,9 +42,11 @@ export interface BoardProps {
   project: Project
   /** ID Epicu nebo Story z URL; nástěnka pak ukáže jen Tasky pod ním. */
   parent?: string
+  /** Filtry a hledání z URL. */
+  filters?: BoardFilters
 }
 
-export function Board({ project, parent }: BoardProps) {
+export function Board({ project, parent, filters = EMPTY_FILTERS }: BoardProps) {
   const { client } = useHub()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [showCancelled, setShowCancelled] = useState(false)
@@ -187,11 +196,26 @@ export function Board({ project, parent }: BoardProps) {
   const columns = useMemo(() => {
     if (!hierarchy) return []
     const shown = (scoped ?? []).filter((i) => showGrouping || i.kind === 'task')
-    return buildColumns(shown, { showCancelled })
-  }, [hierarchy, scoped, showGrouping, showCancelled])
+    return buildColumns(applyFilters(shown, filters), { showCancelled })
+  }, [hierarchy, scoped, showGrouping, showCancelled, filters])
 
-  const setFilter = (id: string) =>
-    navigate({ name: 'board', slug: project.slug, ...(id ? { parent: id } : {}) })
+  const filterCount = activeFilterCount(filters)
+  const shownCount = columns.reduce((n, c) => n + c.tasks.length, 0)
+  /** Přejde na nástěnku se změněným filtrem; psaní hledání nezakládá záznamy v historii. */
+  const go = (next: { parent?: string; filters?: BoardFilters }, replace = false) => {
+    const f = next.filters ?? filters
+    const p = 'parent' in next ? next.parent : parent
+    navigate(
+      {
+        name: 'board',
+        slug: project.slug,
+        ...(p ? { parent: p } : {}),
+        ...(activeFilterCount(f) ? { filters: f } : {}),
+      },
+      { replace },
+    )
+  }
+  const setFilter = (id: string) => go({ parent: id })
   const clearHref = routeHref({ name: 'board', slug: project.slug })
   const captureParent =
     filterNode && !unknownFilter ? { id: filterNode.item.id, kind: filterNode.item.kind } : null
@@ -202,6 +226,11 @@ export function Board({ project, parent }: BoardProps) {
         {hierarchy && (
           <ParentFilter hierarchy={hierarchy} value={parent ?? ''} onChange={setFilter} />
         )}
+        <FilterBar
+          items={scoped ?? []}
+          filters={filters}
+          onChange={(f, replace) => go({ filters: f }, replace)}
+        />
         <label class="check">
           <input
             type="checkbox"
@@ -295,6 +324,19 @@ export function Board({ project, parent }: BoardProps) {
         </div>
       )}
 
+      {hierarchy && filterCount > 0 && shownCount === 0 && (
+        <p class="board-filter" role="status">
+          <span>Žádná karta neodpovídá filtrům.</span>
+          <button
+            type="button"
+            class="button button-small"
+            onClick={() => go({ filters: EMPTY_FILTERS })}
+          >
+            Zrušit filtry
+          </button>
+        </p>
+      )}
+
       {hierarchy && (
         <div class="board" role="list" aria-label="Nástěnka">
           {columns.map((column) => (
@@ -331,6 +373,90 @@ export function Board({ project, parent }: BoardProps) {
         </div>
       )}
     </div>
+  )
+}
+
+interface FilterBarProps {
+  items: HierarchyItem[]
+  filters: BoardFilters
+  onChange: (filters: BoardFilters, replace?: boolean) => void
+}
+
+/** Hledání (název, ID) a výběr priority, labelu a assignee; stav je v URL. */
+function FilterBar({ items, filters, onChange }: FilterBarProps) {
+  const labels = [...new Set([...items.flatMap((i) => i.labels ?? []), ...filters.label])].sort()
+  const assignees = [
+    ...new Set([...items.map((i) => i.assignee).filter(Boolean), ...filters.assignee]),
+  ]
+    .filter((a) => a !== NO_ASSIGNEE)
+    .sort()
+  const priorities = ['high', 'medium', 'low'] as const
+  return (
+    <div class="filter-bar">
+      <label class="filter-search">
+        <span class="visually-hidden">Hledat podle názvu nebo ID</span>
+        <input
+          type="search"
+          placeholder="Hledat název nebo ID"
+          value={filters.q}
+          onInput={(e) => onChange({ ...filters, q: e.currentTarget.value }, true)}
+        />
+      </label>
+      <FilterSelect
+        label="Priorita"
+        all="Všechny priority"
+        values={filters.priority}
+        options={priorities.map((p) => [p, p])}
+        onChange={(v) => onChange({ ...filters, priority: v as BoardFilters['priority'] })}
+      />
+      <FilterSelect
+        label="Label"
+        all="Všechny labely"
+        values={filters.label}
+        options={labels.map((l) => [l, l])}
+        onChange={(v) => onChange({ ...filters, label: v })}
+      />
+      <FilterSelect
+        label="Assignee"
+        all="Všichni assignee"
+        values={filters.assignee}
+        options={[[NO_ASSIGNEE, 'Nepřiřazeno'], ...assignees.map((a): [string, string] => [a, a])]}
+        onChange={(v) => onChange({ ...filters, assignee: v })}
+      />
+    </div>
+  )
+}
+
+interface FilterSelectProps {
+  label: string
+  all: string
+  values: string[]
+  options: [string, string][]
+  onChange: (values: string[]) => void
+}
+
+function FilterSelect({ label, all, values, options, onChange }: FilterSelectProps) {
+  // Více hodnot z URL umí ukázat jen shrnutí; výběrem jedné hodnoty se nahradí.
+  const multiple = values.length > 1
+  return (
+    <label class="board-filter-select">
+      <span class="visually-hidden">Filtr: {label}</span>
+      <select
+        value={multiple ? '__multi' : (values[0] ?? '')}
+        onChange={(e) => {
+          const v = e.currentTarget.value
+          if (v !== '__multi') onChange(v ? [v] : [])
+        }}
+      >
+        <option value="">{all}</option>
+        {multiple && <option value="__multi">{`${label}: ${values.length} hodnoty`}</option>}
+        {options.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
