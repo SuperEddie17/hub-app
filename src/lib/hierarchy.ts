@@ -7,7 +7,7 @@ import { compareTasks, loadCards, toTaskCard, type TaskCard } from './board'
 import { canHaveParent } from './create'
 import { ITEM_DIRS, KIND_LABEL, type ItemKind } from './detail'
 import type { GitHubClient } from './github'
-import { parseItem } from './item'
+import { parseItem, parseList } from './item'
 import { PROJECTS_DIR } from './projects'
 
 export interface HierarchyItem extends TaskCard {
@@ -18,6 +18,8 @@ export interface HierarchyItem extends TaskCard {
   color?: string
   /** Odkaz na PR z hlavičky; rozhoduje, jestli jde z `review` rovnou do `done`. */
   pr?: string
+  /** Labels z hlavičky. */
+  labels?: string[]
 }
 
 export interface ParentIssue {
@@ -62,7 +64,12 @@ export function toHierarchyItem(
 ): HierarchyItem {
   const card = toTaskCard(content, path, fallbackId)
   const { fields } = parseItem(content)
-  const item: HierarchyItem = { ...card, kind, parent: fields.parent ?? '' }
+  const item: HierarchyItem = {
+    ...card,
+    kind,
+    parent: fields.parent ?? '',
+    labels: parseList(fields.labels ?? ''),
+  }
   if (fields.color) item.color = fields.color
   if (fields.pr) item.pr = fields.pr
   return item
