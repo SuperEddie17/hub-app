@@ -5,7 +5,7 @@
  */
 import { compareTasks, loadCards, toTaskCard, type TaskCard } from './board'
 import { canHaveParent } from './create'
-import { ITEM_DIRS, KIND_LABEL, type ItemKind } from './detail'
+import { isWorkItem, ITEM_DIRS, KIND_LABEL, type ItemKind } from './detail'
 import type { GitHubClient } from './github'
 import { parseItem, parseList } from './item'
 import { PROJECTS_DIR } from './projects'
@@ -53,8 +53,8 @@ export interface Hierarchy {
   byId: Map<string, TreeNode>
 }
 
-const KINDS = ['epic', 'story', 'task'] as const satisfies readonly ItemKind[]
-const KIND_ORDER: Record<ItemKind, number> = { epic: 0, story: 1, task: 2 }
+const KINDS = ['epic', 'story', 'task', 'bug'] as const satisfies readonly ItemKind[]
+const KIND_ORDER: Record<ItemKind, number> = { epic: 0, story: 1, task: 2, bug: 3 }
 
 export function toHierarchyItem(
   kind: ItemKind,
@@ -151,7 +151,7 @@ export function buildHierarchy(items: HierarchyItem[]): Hierarchy {
 
   // Validní vazby vedou jen Epic → Story → Task, takže strom nemá cykly.
   for (const node of nodes) {
-    if (node.item.kind === 'task') continue
+    if (isWorkItem(node.item.kind)) continue
     node.progress = countProgress(node.children.map((c) => c.item))
     node.taskProgress = countProgress(descendantTasks(node))
   }
@@ -162,7 +162,7 @@ export function buildHierarchy(items: HierarchyItem[]): Hierarchy {
 /** Všechny Tasky pod uzlem, včetně Tasků pod jeho Story. */
 export function descendantTasks(node: TreeNode): HierarchyItem[] {
   return node.children.flatMap((child) =>
-    child.item.kind === 'task' ? [child.item] : descendantTasks(child),
+    isWorkItem(child.item.kind) ? [child.item] : descendantTasks(child),
   )
 }
 
@@ -235,7 +235,7 @@ export function groupByStory<T extends HierarchyItem>(
   for (const item of items) {
     const node = hierarchy.byId.get(item.id)
     const parent = item.parent ? hierarchy.byId.get(item.parent) : undefined
-    if (item.kind !== 'task' || node?.parentIssue || parent?.item.kind !== 'story') {
+    if (!isWorkItem(item.kind) || node?.parentIssue || parent?.item.kind !== 'story') {
       rest.push(item)
       continue
     }
@@ -263,7 +263,7 @@ export function itemsWithoutParent(hierarchy: Hierarchy): HierarchyItem[] {
  */
 export function tasksUnder(hierarchy: Hierarchy, id: string): HierarchyItem[] | null {
   const node = hierarchy.byId.get(id)
-  if (!node || node.item.kind === 'task') return null
+  if (!node || isWorkItem(node.item.kind)) return null
   return descendantTasks(node)
 }
 

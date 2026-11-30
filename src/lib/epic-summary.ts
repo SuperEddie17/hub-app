@@ -1,5 +1,6 @@
 /** Souhrn Epiců projektu pro přehled Epiců (postup a počty Tasků podle stavu). */
 import { compareTasks, TASK_STATUSES } from './board'
+import { isWorkItem } from './detail'
 import {
   descendantTasks,
   epicOf,
@@ -52,6 +53,6 @@ export function summarizeEpics(hierarchy: Hierarchy): EpicOverviewData {
     .map((node) => ({ epic: node.item, ...summarizeTasks(descendantTasks(node)) }))
   const loose = nodes
     .map((n) => n.item)
-    .filter((item) => item.kind === 'task' && !epicOf(hierarchy, item.id))
+    .filter((item) => isWorkItem(item.kind) && !epicOf(hierarchy, item.id))
   return { epics, noEpic: summarizeTasks(loose) }
 }

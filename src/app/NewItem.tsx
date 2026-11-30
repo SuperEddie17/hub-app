@@ -8,7 +8,7 @@ import { useHub } from './hub-context'
 import { ParentPicker } from './ParentPicker'
 import { navigate, routeHref } from './route'
 
-const KINDS: ItemKind[] = ['task', 'story', 'epic']
+const KINDS: ItemKind[] = ['task', 'bug', 'story', 'epic']
 const PRIORITIES: Priority[] = ['high', 'medium', 'low']
 
 /** Formulář „Nová položka“: založí Task, Story nebo Epic ze šablony hubu jedním commitem. */

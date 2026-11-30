@@ -1619,3 +1619,48 @@ a.button {
 .story-group-cards {
   margin-left: 8px;
 }
+
+/* Bug: vlastní barva a ikona brouka (Epicy mají paletu bez červené) */
+
+:root {
+  --bug: #dc2626;
+  --bug-bg: #fee2e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bug: #f87171;
+    --bug-bg: #7f1d1d;
+  }
+}
+
+.badge-bug {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  background: var(--bug-bg);
+  border-color: var(--bug);
+}
+
+.badge-bug .bug-icon {
+  color: var(--bug);
+}
+
+.card-bug {
+  border-left: 4px solid var(--bug);
+}
+
+.tree-row-bug {
+  border-left: 4px solid var(--bug);
+}
+
+.view-tab-bug {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-tab-bug .bug-icon {
+  color: var(--bug);
+}

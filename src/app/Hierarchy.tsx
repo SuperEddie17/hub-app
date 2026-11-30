@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { STATUS_TITLES } from '../lib/board'
-import { KIND_LABEL } from '../lib/detail'
+import { isWorkItem } from '../lib/detail'
+import { KindBadge } from '../ui/KindBadge'
 import { assignEpicColors, type EpicColor } from '../lib/epic-color'
 import {
   filterTree,
@@ -138,7 +139,7 @@ function TreeList({ nodes, slug, colors }: TreeProps & { nodes: TreeNode[] }) {
 function Row({ node, slug, colors }: TreeProps & { node: TreeNode }) {
   const { item, progress, taskProgress, parentIssue } = node
   const color = item.kind === 'epic' ? colors.get(item.id) : undefined
-  const isTask = item.kind === 'task'
+  const isTask = isWorkItem(item.kind)
   // U Epicu se Story je postup všech Tasků jiný než postup přímých dětí.
   const showTasks =
     item.kind === 'epic' &&
@@ -151,6 +152,7 @@ function Row({ node, slug, colors }: TreeProps & { node: TreeNode }) {
     <a
       class={[
         'tree-row',
+        item.kind === 'bug' && 'tree-row-bug',
         item.blocked && 'tree-row-blocked',
         color && `tree-row-epic epic-${color}`,
       ]
@@ -160,7 +162,7 @@ function Row({ node, slug, colors }: TreeProps & { node: TreeNode }) {
       href={routeHref({ name: 'item', slug, id: item.id })}
     >
       <span class="tree-main">
-        <span class="badge">{KIND_LABEL[item.kind]}</span>
+        <KindBadge kind={item.kind} />
         <code class="tree-id">{item.id}</code>
         <span class="tree-title">{item.title}</span>
       </span>
