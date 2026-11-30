@@ -215,6 +215,37 @@ export function parentOptions(hierarchy: Hierarchy): FilterOption[] {
   ]
 }
 
+export interface StoryGroup<T extends HierarchyItem> {
+  story: HierarchyItem
+  tasks: T[]
+}
+
+/**
+ * Rozdělí položky sloupce nástěnky na skupiny podle Story. Do skupiny patří jen
+ * Task s platnou Story jako rodičem; skupiny jsou v pořadí prvního výskytu a
+ * Tasky v nich drží pořadí vstupu. Vše ostatní (Task bez Story nebo s neplatným
+ * rodičem, Epic, Story) zůstane v `rest`, také v pořadí vstupu.
+ */
+export function groupByStory<T extends HierarchyItem>(
+  items: T[],
+  hierarchy: Hierarchy,
+): { groups: StoryGroup<T>[]; rest: T[] } {
+  const groups = new Map<string, StoryGroup<T>>()
+  const rest: T[] = []
+  for (const item of items) {
+    const node = hierarchy.byId.get(item.id)
+    const parent = item.parent ? hierarchy.byId.get(item.parent) : undefined
+    if (item.kind !== 'task' || node?.parentIssue || parent?.item.kind !== 'story') {
+      rest.push(item)
+      continue
+    }
+    const group = groups.get(parent.item.id) ?? { story: parent.item, tasks: [] }
+    group.tasks.push(item)
+    groups.set(parent.item.id, group)
+  }
+  return { groups: [...groups.values()], rest }
+}
+
 /** Hodnota filtru nástěnky pro položky bez rodiče (nepoužitelná jako ID, to má prefix klíče). */
 export const NO_PARENT = 'none'
 

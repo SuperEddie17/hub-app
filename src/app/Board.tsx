@@ -10,6 +10,7 @@ import {
   buildHierarchy,
   loadHierarchyItems,
   descendantItems,
+  groupByStory,
   itemsWithoutParent,
   NO_PARENT,
   parentOptions,
@@ -42,6 +43,7 @@ export function Board({ project, parent }: BoardProps) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [showCancelled, setShowCancelled] = useState(false)
   const [showGrouping, setShowGrouping] = useState(false)
+  const [groupStories, setGroupStories] = useState(true)
   const [attempt, setAttempt] = useState(0)
   const [dialog, setDialog] = useState<MoveDialogState | null>(null)
   const [moving, setMoving] = useState<ReadonlySet<string>>(new Set())
@@ -213,6 +215,14 @@ export function Board({ project, parent }: BoardProps) {
         <label class="check">
           <input
             type="checkbox"
+            checked={groupStories}
+            onChange={(e) => setGroupStories(e.currentTarget.checked)}
+          />
+          <span>Seskupit podle Story</span>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
             checked={showCancelled}
             onChange={(e) => setShowCancelled(e.currentTarget.checked)}
           />
@@ -312,25 +322,79 @@ export function Board({ project, parent }: BoardProps) {
               {column.status === 'refinement' && project.key && (
                 <QuickCapture project={project} parent={captureParent} onCreated={addCreated} />
               )}
-              <ul class="cards">
-                {column.tasks.map((task) => (
+              <ColumnCards
+                tasks={column.tasks}
+                hierarchy={hierarchy}
+                colors={colors}
+                slug={project.slug}
+                grouped={groupStories}
+                renderCard={(task, inGroup) => (
                   <Card
                     key={task.id}
                     task={task}
                     hierarchy={hierarchy}
                     colors={colors}
                     slug={project.slug}
+                    inGroup={inGroup}
                     idle={claimIdle(activity.get(task.id), now)}
                     busy={moving.has(task.id)}
                     onMove={(transition) => void startMove(task, transition)}
                   />
-                ))}
-              </ul>
+                )}
+              />
             </section>
           ))}
         </div>
       )}
     </div>
+  )
+}
+
+interface ColumnCardsProps {
+  tasks: HierarchyItem[]
+  hierarchy: Hierarchy
+  colors: Map<string, EpicColor>
+  slug: string
+  grouped: boolean
+  renderCard: (task: HierarchyItem, inGroup: boolean) => preact.ComponentChild
+}
+
+/**
+ * Karty sloupce. Se seskupením jsou Tasky Story pod její hlavičkou, volné karty
+ * (bez Story, Epicy a Story) pod skupinami. Hlavička Story je v každém sloupci,
+ * kde má Story aspoň jeden Task, takže je vidět, ke které Story karta patří.
+ */
+function ColumnCards({ tasks, hierarchy, colors, slug, grouped, renderCard }: ColumnCardsProps) {
+  const { groups, rest } = grouped ? groupByStory(tasks, hierarchy) : { groups: [], rest: tasks }
+  return (
+    <ul class="cards">
+      {groups.map(({ story, tasks: children }) => {
+        const epic = epicColorOf(hierarchy, colors, story.id)
+        return (
+          <li
+            key={story.id}
+            class={['story-group', epic && `story-group-epic epic-${epic.color}`]
+              .filter(Boolean)
+              .join(' ')}
+            data-story={story.id}
+          >
+            <a class="story-group-head" href={routeHref({ name: 'item', slug, id: story.id })}>
+              <span class="story-group-line">
+                <span class="badge">{KIND_LABEL.story}</span>
+                <span class="story-group-status">
+                  {STATUS_TITLES[story.status] ?? story.status}
+                </span>
+              </span>
+              <span class="story-group-title">{story.title}</span>
+            </a>
+            <ul class="cards story-group-cards">
+              {children.map((task) => renderCard(task, true))}
+            </ul>
+          </li>
+        )
+      })}
+      {rest.map((task) => renderCard(task, false))}
+    </ul>
   )
 }
 
@@ -372,12 +436,14 @@ interface CardProps {
   slug: string
   /** Doba nečinnosti zaseklého Claimu, jinak `null`. */
   idle: number | null
+  /** Karta je ve skupině své Story, název Story pak nese hlavička skupiny. */
+  inGroup: boolean
   /** Zápis přesunu právě běží. */
   busy: boolean
   onMove: (transition: Transition) => void
 }
 
-function Card({ task, hierarchy, colors, slug, idle, busy, onMove }: CardProps) {
+function Card({ task, hierarchy, colors, slug, inGroup, idle, busy, onMove }: CardProps) {
   const blocked = task.blocked !== ''
   const node = hierarchy.byId.get(task.id)
   const parent = task.parent ? hierarchy.byId.get(task.parent) : undefined
@@ -408,7 +474,7 @@ function Card({ task, hierarchy, colors, slug, idle, busy, onMove }: CardProps) 
             // Epic a přímý rodič v jednom řádku: [● Epic] · Story Název.
             <p class="card-parent card-parent-line">
               <EpicChip title={epic.epic.title} color={epic.color} />
-              {parent.item.kind === 'story' && (
+              {parent.item.kind === 'story' && !inGroup && (
                 <span>
                   · <span class="card-parent-kind">Story</span> {parent.item.title}
                 </span>
