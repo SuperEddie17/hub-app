@@ -236,7 +236,7 @@ function ItemView({ item, slug, onSaved, onReload }: ItemViewProps) {
       {!isWorkItem(item.kind) && (
         <>
           <ItemChildren slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
-          <ItemTree slug={slug} id={item.id} load={hierarchy.load} />
+          <ItemTree slug={slug} id={item.id} load={hierarchy.load} onRetry={hierarchy.retry} />
         </>
       )}
 

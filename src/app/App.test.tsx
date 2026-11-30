@@ -692,6 +692,47 @@ describe('App – Epicy a Story na nástěnce a v detailu', () => {
     expect(section.querySelector('[data-status="cancelled"]')).toBeNull()
   })
 
+  it('zrušené položky ve stromu jsou skryté, přepínač je ukáže odlišené bez vlivu na postup', async () => {
+    start('#/p/hub-app/item/hub-sssss')
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() => expect(section.querySelectorAll('.item-tree-node')).toHaveLength(2))
+    fireEvent.click(within(section).getByLabelText('Zobrazit zrušené'))
+    const cancelled = section.querySelector('[data-status="cancelled"]')
+    expect(cancelled).not.toBeNull()
+    expect(section.querySelectorAll('.item-tree-node')).toHaveLength(3)
+    cleanup()
+    start('#/p/hub-app/item/hub-eeeee')
+    const epic = await screen.findByRole('region', { name: 'Strom' })
+    await waitFor(() => expect(epic.textContent).toContain('1/2'))
+    fireEvent.click(within(epic).getByLabelText('Zobrazit zrušené'))
+    expect(epic.textContent).toContain('1/2')
+  })
+
+  it('chyba načtení stromu ukáže zprávu a Zkusit znovu, detail zůstane funkční', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    history.replaceState(null, '', '/#/p/hub-app/item/hub-eeeee')
+    const base = fakeClients(REPO, { ...FILES })
+    let failing = true
+    const createClient: typeof base.createClient = (session) => {
+      const client = base.createClient(session)
+      const listDir = client.listDir.bind(client)
+      client.listDir = async (path: string) => {
+        if (failing && path.endsWith('/tasks')) throw new Error('síť spadla')
+        return listDir(path)
+      }
+      return client
+    }
+    render(<App createClient={createClient} />)
+    const section = await screen.findByRole('region', { name: 'Strom' })
+    expect((await within(section).findByRole('alert')).textContent).toContain('síť spadla')
+    expect(screen.getByRole('heading', { name: 'Hierarchie', level: 2 })).toBeTruthy()
+    failing = false
+    fireEvent.click(within(section).getByRole('button', { name: 'Zkusit znovu' }))
+    await waitFor(() =>
+      expect(section.querySelectorAll('.item-tree-node').length).toBeGreaterThan(0),
+    )
+  })
+
   it('prázdný strom to řekne, detail Tasku strom nemá', async () => {
     start('#/p/hub-app/item/hub-ooooo')
     const section = await screen.findByRole('region', { name: 'Strom' })

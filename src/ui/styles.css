@@ -1717,3 +1717,33 @@ a.button {
 .item-tree-link:focus-visible .child-title {
   text-decoration: underline;
 }
+
+.item-tree-node[data-status='done'] > .item-tree-row .child-title,
+.item-tree-node[data-status='cancelled'] > .item-tree-row .child-title {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.item-tree-node[data-status='cancelled'] > .item-tree-row .child-title {
+  text-decoration: line-through;
+}
+
+.item-tree-node[data-status='cancelled'] > .item-tree-row {
+  opacity: 0.7;
+}
+
+.item-tree-link .child-title {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 479px) {
+  .item-tree-nested {
+    margin-left: 0.25rem;
+    padding-left: 0.25rem;
+  }
+
+  .item-tree-toggle {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
