@@ -195,6 +195,83 @@ describe('GitHubClient', () => {
     })
   })
 
+  describe('writeFiles', () => {
+    const ok = () => [
+      json(200, { object: { sha: 'base' } }),
+      json(200, { tree: { sha: 'tree-base' } }),
+      json(201, { sha: 'tree-new' }),
+      json(201, { sha: 'commit-new' }),
+      json(200, { object: { sha: 'commit-new' } }),
+    ]
+    const files = [
+      { path: 'projects/web/PROJECT.md', content: 'Název: Web ✓' },
+      { path: 'projects/web/ROADMAP.md', content: '# Roadmap' },
+    ]
+
+    it('zapíše víc souborů jedním commitem a posune větev bez force', async () => {
+      const { client, fetch } = clientWith(...ok())
+      const result = await client.writeFiles(files, 'web: založení projektu')
+      expect(result).toEqual({ commitSha: 'commit-new' })
+      const calls = fetch.mock.calls.map((_, i) => call(fetch, i))
+      expect(calls.map((c) => `${c.init.method} ${c.url.pathname}`)).toEqual([
+        'GET /repos/SuperEddie17/task-manager/git/ref/heads/main',
+        'GET /repos/SuperEddie17/task-manager/git/commits/base',
+        'POST /repos/SuperEddie17/task-manager/git/trees',
+        'POST /repos/SuperEddie17/task-manager/git/commits',
+        'PATCH /repos/SuperEddie17/task-manager/git/refs/heads/main',
+      ])
+      expect(JSON.parse(calls[2]!.init.body as string)).toEqual({
+        base_tree: 'tree-base',
+        tree: files.map((f) => ({
+          path: f.path,
+          mode: '100644',
+          type: 'blob',
+          content: f.content,
+        })),
+      })
+      expect(JSON.parse(calls[3]!.init.body as string)).toEqual({
+        message: 'web: založení projektu',
+        tree: 'tree-new',
+        parents: ['base'],
+      })
+      expect(JSON.parse(calls[4]!.init.body as string)).toEqual({ sha: 'commit-new', force: false })
+    })
+
+    it('mustNotExist ověří cestu v základním commitu', async () => {
+      const [ref, ...rest] = ok()
+      const { client, fetch } = clientWith(ref!, json(404, { message: 'Not Found' }), ...rest)
+      await client.writeFiles(files, 'm', { mustNotExist: ['projects/web'] })
+      const check = call(fetch, 1)
+      expect(check.url.pathname).toBe('/repos/SuperEddie17/task-manager/contents/projects/web')
+      expect(check.url.searchParams.get('ref')).toBe('base')
+    })
+
+    it('existující cesta z mustNotExist → konflikt, nic se nezapíše', async () => {
+      const { client, fetch } = clientWith(
+        json(200, { object: { sha: 'base' } }),
+        json(200, [
+          { name: 'PROJECT.md', path: 'projects/web/PROJECT.md', sha: 's', type: 'file' },
+        ]),
+      )
+      const error = await errorOf(client.writeFiles(files, 'm', { mustNotExist: ['projects/web'] }))
+      expect(error.kind).toBe('conflict')
+      expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('větev se mezitím pohnula → konflikt', async () => {
+      const responses = ok()
+      responses[4] = json(422, { message: 'Update is not a fast forward' })
+      const { client } = clientWith(...responses)
+      expect((await errorOf(client.writeFiles(files, 'm'))).kind).toBe('conflict')
+    })
+
+    it('bez souborů nic nepošle', async () => {
+      const { client, fetch } = clientWith()
+      await expect(client.writeFiles([], 'm')).rejects.toThrow()
+      expect(fetch).not.toHaveBeenCalled()
+    })
+  })
+
   it('writeFile nového souboru neposílá sha', async () => {
     const { client, fetch } = clientWith(
       json(201, { content: { sha: 'new' }, commit: { sha: 'c1' } }),
