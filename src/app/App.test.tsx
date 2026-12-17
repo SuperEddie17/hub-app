@@ -274,12 +274,14 @@ describe('App – nový projekt', () => {
     expect(writes).toEqual([])
   })
 
-  it('založí projekt jedním commitem a vrátí se na projekty s novým projektem', async () => {
+  it('založí projekt jedním commitem a otevře jeho prázdnou nástěnku', async () => {
     const { files, writes } = start()
     await openForm()
     fill({ title: 'Web', key: 'web', repo: 'supereddie17/web' })
     submit()
-    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(await screen.findByRole('heading', { name: 'Web' })).toBeTruthy()
+    expect(location.hash).toBe('#/p/web')
+    expect(writes).toHaveLength(2)
     expect(new Set(writes.map((w) => w.message))).toEqual(new Set(['web: založení projektu']))
     expect(parseItem(files['projects/web/PROJECT.md']!).fields).toEqual({
       key: 'web',
@@ -288,6 +290,34 @@ describe('App – nový projekt', () => {
       repo: 'supereddie17/web',
     })
     expect(files['projects/web/ROADMAP.md']).toContain('# Roadmap: Web')
+
+    // Prázdná nástěnka: sloupce bez karet.
+    const board = await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(board.querySelectorAll('.column').length).toBeGreaterThan(0)
+    expect([...board.querySelectorAll('.column-count')].map((c) => c.textContent)).toEqual(
+      [...board.querySelectorAll('.column-count')].map(() => '0'),
+    )
+    await waitFor(() => expect(localStorage.getItem(PROJECT_KEY)).toBe('web'))
+
+    // Nový projekt je ve výběru projektů.
+    fireEvent.click(screen.getByRole('link', { name: '← Projekty' }))
+    const list = await screen.findByRole('list', { name: 'Projekty' })
+    expect(within(list).getByRole('button', { name: /Web/ })).toBeTruthy()
+  })
+
+  it('otevře nástěnku, i když GitHub nový projekt ještě nevrací', async () => {
+    start({}, (client) => {
+      const realList = client.listDir.bind(client)
+      ;(client as { listDir: GitHubClient['listDir'] }).listDir = async (path) => {
+        const entries = await realList(path)
+        return path === 'projects' ? entries.filter((e) => e.name !== 'web') : entries
+      }
+    })
+    await openForm()
+    fill({ title: 'Web', key: 'web' })
+    submit()
+    expect(await screen.findByRole('heading', { name: 'Web' })).toBeTruthy()
+    expect(screen.queryByText(/v hubu není/)).toBeNull()
   })
 
   it('při ukládání ukazuje stav a zamkne formulář', async () => {

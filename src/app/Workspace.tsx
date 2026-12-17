@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks'
-import { loadProjects, type Project } from '../lib/projects'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { loadProjects, withProject, type Project } from '../lib/projects'
 import { BugIcon } from '../ui/KindBadge'
 import { Board } from './Board'
 import { EpicOverview } from './EpicOverview'
@@ -24,12 +24,16 @@ export function Workspace() {
   const { route, isEmpty } = useRoute()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  /** Právě založený projekt; doplní se do seznamu, kdyby ho GitHub ještě nevracel. */
+  const created = useRef<Project | null>(null)
 
   useEffect(() => {
     let cancelled = false
     setLoad({ status: 'loading' })
     loadProjects(client).then(
-      (projects) => !cancelled && setLoad({ status: 'loaded', projects }),
+      (projects) =>
+        !cancelled &&
+        setLoad({ status: 'loaded', projects: withProject(projects, created.current) }),
       (error: unknown) =>
         !cancelled &&
         setLoad({
@@ -81,9 +85,19 @@ export function Workspace() {
     return (
       <NewProject
         projects={load.projects}
-        onCreated={() => {
-          setAttempt((n) => n + 1)
-          navigate({ name: 'projects' }, { replace: true })
+        onCreated={(project) => {
+          // Nový projekt je v seznamu hned, ať se nástěnka otevře bez mezikroku.
+          // Seznam se pak obnoví z hubu na pozadí. Zpět z nástěnky vede na
+          // projekty, ne do formuláře.
+          created.current = project
+          setLoad({ status: 'loaded', projects: withProject(load.projects, project) })
+          navigate({ name: 'board', slug: project.slug }, { replace: true })
+          loadProjects(client).then(
+            (projects) => setLoad({ status: 'loaded', projects: withProject(projects, project) }),
+            () => {
+              // Obnovení se nepovedlo; seznam s doplněným projektem stačí.
+            },
+          )
         }}
       />
     )
