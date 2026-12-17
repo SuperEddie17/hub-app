@@ -1,4 +1,11 @@
-import { GitHubError, type DirEntry, type GitHubClient, type RepoInfo } from '../lib/github'
+import {
+  GitHubError,
+  type DirEntry,
+  type GitHubClient,
+  type NewFile,
+  type RepoInfo,
+  type WriteFilesOptions,
+} from '../lib/github'
 import type { CreateClient } from './auth'
 
 export const REPO: RepoInfo = {
@@ -103,6 +110,19 @@ export function fakeHubClient(
       commitDates[path] = new Date().toISOString()
       writes.push({ path, content, sha, message })
       return { sha: shaOf(path), commitSha: `commit-${writes.length}` }
+    },
+    /** Víc souborů jedním commitem: ve `writes` mají všechny stejný `message` a `sha: null`. */
+    writeFiles: async (newFiles: NewFile[], message: string, options: WriteFilesOptions = {}) => {
+      for (const path of options.mustNotExist ?? []) {
+        const taken = Object.keys(files).some((f) => f === path || f.startsWith(`${path}/`))
+        if (taken) throw new GitHubError('conflict', 409, `${path} už existuje`)
+      }
+      for (const { path, content } of newFiles) {
+        files[path] = content
+        commitDates[path] = new Date().toISOString()
+        writes.push({ path, content, sha: null, message })
+      }
+      return { commitSha: `commit-${writes.length}` }
     },
   } as unknown as GitHubClient
 }

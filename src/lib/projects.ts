@@ -32,10 +32,24 @@ export async function loadProjects(client: GitHubClient): Promise<Project[]> {
   const entries = await client.listDir(PROJECTS_DIR)
   const dirs = entries.filter((entry) => entry.type === 'dir')
   const projects = await Promise.all(dirs.map((dir) => loadProject(client, dir.name)))
-  return projects.sort(
+  return sortProjects(projects)
+}
+
+/** Seřadí projekty: aktivní → pozastavené → archivované, pak podle názvu. Vrací nové pole. */
+export function sortProjects(projects: readonly Project[]): Project[] {
+  return [...projects].sort(
     (a, b) =>
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.title.localeCompare(b.title, 'cs'),
   )
+}
+
+/**
+ * Seznam projektů s jistotou obsahující `project` (např. právě založený, který
+ * GitHub API ještě nemusí vracet). Když v seznamu už je, nemění se.
+ */
+export function withProject(projects: readonly Project[], project: Project | null): Project[] {
+  if (!project || projects.some((p) => p.slug === project.slug)) return [...projects]
+  return sortProjects([...projects, project])
 }
 
 async function loadProject(client: GitHubClient, slug: string): Promise<Project> {

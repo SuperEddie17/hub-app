@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GitHubError, type GitHubClient } from './github'
-import { loadProjects, toProjectStatus } from './projects'
+import { loadProjects, sortProjects, toProjectStatus, withProject, type Project } from './projects'
 import { DEFAULT_FILES, fakeHubClient } from '../app/test-utils'
 
 describe('loadProjects', () => {
@@ -65,5 +65,34 @@ describe('loadProjects', () => {
     expect(toProjectStatus('paused')).toBe('paused')
     expect(toProjectStatus('jiný')).toBe('unknown')
     expect(toProjectStatus(undefined)).toBe('unknown')
+  })
+})
+
+describe('sortProjects a withProject', () => {
+  const p = (slug: string, title: string, status: Project['status'] = 'active'): Project => ({
+    slug,
+    key: slug,
+    title,
+    status,
+    repo: '',
+  })
+  const hub = p('hub-app', 'Hub App')
+  const old = p('old', 'Archiv', 'archived')
+
+  it('řadí podle stavu a názvu a nemění vstup', () => {
+    const input = [old, p('zz', 'Žluté'), hub]
+    expect(sortProjects(input).map((x) => x.slug)).toEqual(['hub-app', 'zz', 'old'])
+    expect(input[0]).toBe(old)
+  })
+
+  it('doplní chybějící projekt na správné místo', () => {
+    const web = p('web', 'Web')
+    expect(withProject([hub, old], web).map((x) => x.slug)).toEqual(['hub-app', 'web', 'old'])
+  })
+
+  it('projekt, který v seznamu už je, nezdvojí a nepřepíše', () => {
+    const stale = { ...hub, title: 'Jiný název' }
+    expect(withProject([hub, old], stale)).toEqual([hub, old])
+    expect(withProject([hub], null)).toEqual([hub])
   })
 })

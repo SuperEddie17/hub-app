@@ -1747,3 +1747,19 @@ a.button {
     height: 2.25rem;
   }
 }
+
+/* Nový projekt */
+
+.field-error {
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field-hint code {
+  overflow-wrap: anywhere;
+}
