@@ -7,6 +7,7 @@ import { Hierarchy } from './Hierarchy'
 import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
 import { NewItem } from './NewItem'
+import { NewProject } from './NewProject'
 import { ProjectPicker } from './ProjectPicker'
 import { Roadmap } from './Roadmap'
 import { navigate, routeHref, useRoute } from './route'
@@ -42,7 +43,7 @@ export function Workspace() {
   }, [client, attempt])
 
   const projects = load.status === 'loaded' ? load.projects : null
-  const slug = route.name === 'projects' ? null : route.slug
+  const slug = route.name === 'projects' || route.name === 'new-project' ? null : route.slug
   const project = projects?.find((p) => p.slug === slug) ?? null
 
   useEffect(() => {
@@ -76,10 +77,32 @@ export function Workspace() {
     )
   }
 
+  if (route.name === 'new-project') {
+    return (
+      <NewProject
+        projects={load.projects}
+        onCreated={() => {
+          setAttempt((n) => n + 1)
+          navigate({ name: 'projects' }, { replace: true })
+        }}
+      />
+    )
+  }
+
   if (route.name === 'projects') {
     return (
       <section>
-        <h2 class="section-title">Projekty</h2>
+        <nav class="subbar" aria-label="Navigace">
+          <h2 class="section-title">Projekty</h2>
+          <span class="subbar-spacer" />
+          <a
+            class="button button-primary"
+            href={routeHref({ name: 'new-project' })}
+            aria-label="Nový projekt"
+          >
+            + Nový<span class="wide-only"> projekt</span>
+          </a>
+        </nav>
         <ProjectPicker
           projects={load.projects}
           selected={null}
