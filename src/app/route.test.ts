@@ -21,6 +21,8 @@ describe('route', () => {
     ['#/p/hub-app/bugs?parent=hub-dvt4t', { name: 'bugs', slug: 'hub-app', parent: 'hub-dvt4t' }],
     ['#/p/hub-app/bugs/x', { name: 'projects' }],
     ['#/p/hub-app/new/x', { name: 'projects' }],
+    ['#/new-project', { name: 'new-project' }],
+    ['#/new-project/x', { name: 'projects' }],
     ['#/neco/jineho', { name: 'projects' }],
     ['#/p/../item/x', { name: 'item', slug: '..', id: 'x' }],
     ['#/p/a%2Fb', { name: 'projects' }],
@@ -33,6 +35,7 @@ describe('route', () => {
   it('routeHref je inverzní k parseRoute', () => {
     for (const route of [
       { name: 'projects' },
+      { name: 'new-project' },
       { name: 'board', slug: 'hub-app' },
       { name: 'board', slug: 'hub-app', parent: 'hub-dvt4t' },
       { name: 'item', slug: 'me', id: 'me-n4k7r' },

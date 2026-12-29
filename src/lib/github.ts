@@ -40,6 +40,19 @@ export interface WriteResult {
   commitSha: string
 }
 
+export interface NewFile {
+  path: string
+  content: string
+}
+
+export interface WriteFilesOptions {
+  /**
+   * Cesty (soubory i složky), které v základním commitu nesmí existovat.
+   * Když existují, zápis skončí konfliktem a nic se nezapíše.
+   */
+  mustNotExist?: string[]
+}
+
 export type GitHubErrorKind =
   'unauthorized' | 'forbidden' | 'rate-limited' | 'not-found' | 'conflict' | 'network' | 'unknown'
 
@@ -181,6 +194,67 @@ export class GitHubClient {
     return { sha: data.content.sha, commitSha: data.commit.sha }
   }
 
+  /**
+   * Zapíše víc souborů jedním commitem do větve hubu (Git Data API). Větev se
+   * posune bez `force`: když se mezitím pohnula, vyhodí `GitHubError` s
+   * `kind: 'conflict'` a nic se nezapíše. Stejně skončí, když některá cesta
+   * z `mustNotExist` v základním commitu už existuje.
+   */
+  async writeFiles(
+    files: NewFile[],
+    message: string,
+    options: WriteFilesOptions = {},
+  ): Promise<{ commitSha: string }> {
+    if (files.length === 0) throw new Error('Není co zapsat.')
+    const refPath = `${this.#repoPath()}/git/refs/heads/${encodeURIComponent(this.branch)}`
+    const ref = await this.#request<RefResponse>(
+      'GET',
+      `${this.#repoPath()}/git/ref/heads/${encodeURIComponent(this.branch)}`,
+    )
+    const baseSha = ref.object.sha
+    for (const path of options.mustNotExist ?? []) {
+      if (await this.#exists(path, baseSha)) {
+        throw new GitHubError('conflict', 409, `${path} už existuje`)
+      }
+    }
+    const base = await this.#request<GitCommitResponse>(
+      'GET',
+      `${this.#repoPath()}/git/commits/${baseSha}`,
+    )
+    const tree = await this.#request<ShaResponse>(
+      'POST',
+      `${this.#repoPath()}/git/trees`,
+      undefined,
+      {
+        base_tree: base.tree.sha,
+        tree: files.map((file) => ({
+          path: file.path,
+          mode: '100644',
+          type: 'blob',
+          content: file.content,
+        })),
+      },
+    )
+    const commit = await this.#request<ShaResponse>(
+      'POST',
+      `${this.#repoPath()}/git/commits`,
+      undefined,
+      { message, tree: tree.sha, parents: [baseSha] },
+    )
+    await this.#request('PATCH', refPath, undefined, { sha: commit.sha, force: false })
+    return { commitSha: commit.sha }
+  }
+
+  async #exists(path: string, ref: string): Promise<boolean> {
+    try {
+      await this.#request('GET', this.#contentsPath(path), { ref })
+      return true
+    } catch (error) {
+      if (error instanceof GitHubError && error.kind === 'not-found') return false
+      throw error
+    }
+  }
+
   #repoPath(): string {
     return `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`
   }
@@ -191,7 +265,7 @@ export class GitHubClient {
   }
 
   async #request<T>(
-    method: 'GET' | 'PUT',
+    method: 'GET' | 'PUT' | 'POST' | 'PATCH',
     path: string,
     query?: Record<string, string>,
     body?: unknown,
@@ -245,7 +319,8 @@ async function toError(response: Response): Promise<GitHubError> {
   if (status === 404) return new GitHubError('not-found', status, detail)
   if (status === 409) return new GitHubError('conflict', status, detail)
   // 422 vrací GitHub, když zápis chybí nebo nesedí `sha` existujícího souboru.
-  if (status === 422 && /sha/i.test(detail ?? ''))
+  // Posun větve, která se mezitím pohnula: „Update is not a fast forward“.
+  if (status === 422 && /sha|fast.forward/i.test(detail ?? ''))
     return new GitHubError('conflict', status, detail)
   return new GitHubError('unknown', status, detail)
 }
@@ -293,4 +368,16 @@ interface CommitResponse {
 interface WriteResponse {
   content: { sha: string }
   commit: { sha: string }
+}
+
+interface RefResponse {
+  object: { sha: string }
+}
+
+interface GitCommitResponse {
+  tree: { sha: string }
+}
+
+interface ShaResponse {
+  sha: string
 }

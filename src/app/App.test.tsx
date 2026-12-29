@@ -1,14 +1,25 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
-import { GitHubError } from '../lib/github'
+import { GitHubError, type GitHubClient } from '../lib/github'
 import { fillTemplate } from '../lib/create'
 import { getSection, parseItem, setSection } from '../lib/item'
 import { App } from './App'
+import type { CreateClient } from './auth'
 import { PROJECT_KEY, STORAGE_KEY } from './session'
-import { REPO, fakeClients, fakeSha, type HubFiles, type WriteCall } from './test-utils'
+import {
+  DEFAULT_FILES,
+  REPO,
+  fakeClients,
+  fakeSha,
+  fakeHubClient,
+  type HubFiles,
+  type WriteCall,
+} from './test-utils'
 import templateTask from '../lib/__fixtures__/template-task.md?raw'
 import templateStory from '../lib/__fixtures__/template-story.md?raw'
 import templateEpic from '../lib/__fixtures__/template-epic.md?raw'
+import templateProject from '../lib/__fixtures__/template-project.md?raw'
+import templateRoadmap from '../lib/__fixtures__/template-roadmap.md?raw'
 import realTask from '../lib/__fixtures__/real-task.md?raw'
 import realStory from '../lib/__fixtures__/real-story.md?raw'
 
@@ -181,6 +192,183 @@ describe('App – výběr projektu', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('Projekty se nepodařilo načíst')
     expect(screen.getByRole('button', { name: 'Zkusit znovu' })).toBeTruthy()
+  })
+})
+
+describe('App – nový projekt', () => {
+  function start(extra: HubFiles = {}, override?: (client: GitHubClient) => void) {
+    const files: HubFiles = {
+      ...DEFAULT_FILES,
+      'templates/PROJECT.md': templateProject,
+      'templates/ROADMAP.md': templateRoadmap,
+      ...extra,
+    }
+    const writes: WriteCall[] = []
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(STORED))
+    const createClient: CreateClient = () => {
+      const client = fakeHubClient(files, REPO, writes)
+      override?.(client)
+      return client
+    }
+    render(<App createClient={createClient} />)
+    return { files, writes }
+  }
+
+  async function openForm() {
+    fireEvent.click(await screen.findByRole('link', { name: 'Nový projekt' }))
+    await screen.findByRole('heading', { name: 'Nový projekt' })
+  }
+
+  function fill(values: { title?: string; key?: string; repo?: string }) {
+    if (values.title !== undefined)
+      fireEvent.input(screen.getByLabelText('Název'), { target: { value: values.title } })
+    if (values.key !== undefined)
+      fireEvent.input(screen.getByLabelText('Klíč'), { target: { value: values.key } })
+    if (values.repo !== undefined)
+      fireEvent.input(screen.getByLabelText(/Repo/), { target: { value: values.repo } })
+  }
+
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Založit projekt' }))
+
+  it('z výběru projektů otevře formulář s vlastní URL', async () => {
+    start()
+    await openForm()
+    expect(location.hash).toBe('#/new-project')
+    for (const label of ['Název', 'Klíč', /Repo/]) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('')
+    }
+    expect(screen.getByText('(nepovinné)')).toBeTruthy()
+  })
+
+  it('ukazuje složku, která z názvu vznikne', async () => {
+    start()
+    await openForm()
+    fill({ title: 'Domácí účetnictví' })
+    expect(screen.getByText('projects/domaci-ucetnictvi/')).toBeTruthy()
+  })
+
+  it('chybný vstup odmítne s vysvětlením u polí a nic nezapíše', async () => {
+    const { writes } = start()
+    await openForm()
+    fill({ title: 'Hub app', key: 'Web-1', repo: 'jen-repo' })
+    submit()
+    const title = screen.getByLabelText('Název')
+    expect(title.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(title)
+    const describedBy = (id: string) =>
+      screen
+        .getByLabelText(id === 'repo' ? /Repo/ : id === 'key' ? 'Klíč' : 'Název')
+        .getAttribute('aria-describedby')!
+        .split(' ')
+        .map((ref) => document.getElementById(ref)?.textContent)
+        .join(' ')
+    expect(describedBy('title')).toContain('Složka projects/hub-app/ už v hubu je')
+    expect(describedBy('key')).toContain('malá písmena')
+    expect(describedBy('repo')).toContain('owner/repo')
+    expect(writes).toEqual([])
+
+    fill({ key: 'hub' })
+    expect(screen.getByLabelText('Klíč').getAttribute('aria-invalid')).toBeNull()
+    submit()
+    expect(describedBy('key')).toContain('Klíč hub už má projekt „Hub App“.')
+    expect(writes).toEqual([])
+  })
+
+  it('založí projekt jedním commitem a otevře jeho prázdnou nástěnku', async () => {
+    const { files, writes } = start()
+    await openForm()
+    fill({ title: 'Web', key: 'web', repo: 'supereddie17/web' })
+    submit()
+    expect(await screen.findByRole('heading', { name: 'Web' })).toBeTruthy()
+    expect(location.hash).toBe('#/p/web')
+    expect(writes).toHaveLength(2)
+    expect(new Set(writes.map((w) => w.message))).toEqual(new Set(['web: založení projektu']))
+    expect(parseItem(files['projects/web/PROJECT.md']!).fields).toEqual({
+      key: 'web',
+      title: 'Web',
+      status: 'active',
+      repo: 'supereddie17/web',
+    })
+    expect(files['projects/web/ROADMAP.md']).toContain('# Roadmap: Web')
+
+    // Prázdná nástěnka: sloupce bez karet.
+    const board = await screen.findByRole('list', { name: 'Nástěnka' })
+    expect(board.querySelectorAll('.column').length).toBeGreaterThan(0)
+    expect([...board.querySelectorAll('.column-count')].map((c) => c.textContent)).toEqual(
+      [...board.querySelectorAll('.column-count')].map(() => '0'),
+    )
+    await waitFor(() => expect(localStorage.getItem(PROJECT_KEY)).toBe('web'))
+
+    // Nový projekt je ve výběru projektů.
+    fireEvent.click(screen.getByRole('link', { name: '← Projekty' }))
+    const list = await screen.findByRole('list', { name: 'Projekty' })
+    expect(within(list).getByRole('button', { name: /Web/ })).toBeTruthy()
+  })
+
+  it('otevře nástěnku, i když GitHub nový projekt ještě nevrací', async () => {
+    start({}, (client) => {
+      const realList = client.listDir.bind(client)
+      ;(client as { listDir: GitHubClient['listDir'] }).listDir = async (path) => {
+        const entries = await realList(path)
+        return path === 'projects' ? entries.filter((e) => e.name !== 'web') : entries
+      }
+    })
+    await openForm()
+    fill({ title: 'Web', key: 'web' })
+    submit()
+    expect(await screen.findByRole('heading', { name: 'Web' })).toBeTruthy()
+    expect(screen.queryByText(/v hubu není/)).toBeNull()
+  })
+
+  it('při ukládání ukazuje stav a zamkne formulář', async () => {
+    let release: (() => void) | null = null
+    start({}, (client) => {
+      const real = client.writeFiles.bind(client)
+      ;(client as { writeFiles: GitHubClient['writeFiles'] }).writeFiles = async (...args) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return real(...args)
+      }
+    })
+    await openForm()
+    fill({ title: 'Web', key: 'web' })
+    submit()
+    const button = await screen.findByRole('button', { name: 'Zakládám…' })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Název') as HTMLInputElement).disabled).toBe(true)
+    await waitFor(() => expect(release).not.toBeNull())
+    release!()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Zakládám…' })).toBeNull())
+  })
+
+  it('chybu zápisu ukáže a nechá vyplněný formulář', async () => {
+    start({}, (client) => {
+      ;(client as { writeFiles: GitHubClient['writeFiles'] }).writeFiles = async () => {
+        throw new GitHubError('forbidden', 403)
+      }
+    })
+    await openForm()
+    fill({ title: 'Web', key: 'web' })
+    submit()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Projekt se nepodařilo založit.')
+    expect(alert.textContent).toContain('Token nemá k této akci oprávnění.')
+    expect((screen.getByLabelText('Název') as HTMLInputElement).value).toBe('Web')
+    expect(
+      (screen.getByRole('button', { name: 'Založit projekt' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+  })
+
+  it('klíč obsazený mezitím v hubu ukáže u pole', async () => {
+    const { files, writes } = start()
+    await openForm()
+    files['projects/jiny/PROJECT.md'] = '---\nkey: web\ntitle: Jiný\nstatus: active\n---\n'
+    fill({ title: 'Web', key: 'web' })
+    submit()
+    await waitFor(() =>
+      expect(screen.getByLabelText('Klíč').getAttribute('aria-invalid')).toBe('true'),
+    )
+    expect(screen.getByText('Klíč web už má projekt „Jiný“.')).toBeTruthy()
+    expect(writes).toEqual([])
   })
 })
 

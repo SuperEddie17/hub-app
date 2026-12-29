@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 /** Stránky aplikace. URL je v hashi, takže funguje na GitHub Pages bez serveru. */
 export type Route =
   | { name: 'projects' }
+  | { name: 'new-project' }
   | { name: 'board'; slug: string; parent?: string }
   | { name: 'hierarchy'; slug: string }
   | { name: 'roadmap'; slug: string }
@@ -29,6 +30,7 @@ export function parseRoute(hash: string): Route {
       }
     })
   if (!parts.every((p) => SEGMENT.test(p))) return { name: 'projects' }
+  if (parts[0] === 'new-project' && parts.length === 1) return { name: 'new-project' }
   if (parts[0] === 'p' && parts.length === 2) {
     // Filtr nástěnky podle Epicu nebo Story; neplatné ID se ignoruje.
     const parent = query.get('parent')
@@ -64,6 +66,8 @@ export function routeHref(route: Route): string {
   switch (route.name) {
     case 'projects':
       return '#/'
+    case 'new-project':
+      return '#/new-project'
     case 'board': {
       const base = `#/p/${encodeURIComponent(route.slug)}`
       return route.parent ? `${base}?parent=${encodeURIComponent(route.parent)}` : base

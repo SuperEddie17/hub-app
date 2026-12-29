@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks'
-import { loadProjects, type Project } from '../lib/projects'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { loadProjects, withProject, type Project } from '../lib/projects'
 import { BugIcon } from '../ui/KindBadge'
 import { Board } from './Board'
 import { EpicOverview } from './EpicOverview'
@@ -7,6 +7,7 @@ import { Hierarchy } from './Hierarchy'
 import { useHub } from './hub-context'
 import { ItemDetail } from './ItemDetail'
 import { NewItem } from './NewItem'
+import { NewProject } from './NewProject'
 import { ProjectPicker } from './ProjectPicker'
 import { Roadmap } from './Roadmap'
 import { navigate, routeHref, useRoute } from './route'
@@ -23,12 +24,16 @@ export function Workspace() {
   const { route, isEmpty } = useRoute()
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  /** Právě založený projekt; doplní se do seznamu, kdyby ho GitHub ještě nevracel. */
+  const created = useRef<Project | null>(null)
 
   useEffect(() => {
     let cancelled = false
     setLoad({ status: 'loading' })
     loadProjects(client).then(
-      (projects) => !cancelled && setLoad({ status: 'loaded', projects }),
+      (projects) =>
+        !cancelled &&
+        setLoad({ status: 'loaded', projects: withProject(projects, created.current) }),
       (error: unknown) =>
         !cancelled &&
         setLoad({
@@ -42,7 +47,7 @@ export function Workspace() {
   }, [client, attempt])
 
   const projects = load.status === 'loaded' ? load.projects : null
-  const slug = route.name === 'projects' ? null : route.slug
+  const slug = route.name === 'projects' || route.name === 'new-project' ? null : route.slug
   const project = projects?.find((p) => p.slug === slug) ?? null
 
   useEffect(() => {
@@ -76,10 +81,42 @@ export function Workspace() {
     )
   }
 
+  if (route.name === 'new-project') {
+    return (
+      <NewProject
+        projects={load.projects}
+        onCreated={(project) => {
+          // Nový projekt je v seznamu hned, ať se nástěnka otevře bez mezikroku.
+          // Seznam se pak obnoví z hubu na pozadí. Zpět z nástěnky vede na
+          // projekty, ne do formuláře.
+          created.current = project
+          setLoad({ status: 'loaded', projects: withProject(load.projects, project) })
+          navigate({ name: 'board', slug: project.slug }, { replace: true })
+          loadProjects(client).then(
+            (projects) => setLoad({ status: 'loaded', projects: withProject(projects, project) }),
+            () => {
+              // Obnovení se nepovedlo; seznam s doplněným projektem stačí.
+            },
+          )
+        }}
+      />
+    )
+  }
+
   if (route.name === 'projects') {
     return (
       <section>
-        <h2 class="section-title">Projekty</h2>
+        <nav class="subbar" aria-label="Navigace">
+          <h2 class="section-title">Projekty</h2>
+          <span class="subbar-spacer" />
+          <a
+            class="button button-primary"
+            href={routeHref({ name: 'new-project' })}
+            aria-label="Nový projekt"
+          >
+            + Nový<span class="wide-only"> projekt</span>
+          </a>
+        </nav>
         <ProjectPicker
           projects={load.projects}
           selected={null}
